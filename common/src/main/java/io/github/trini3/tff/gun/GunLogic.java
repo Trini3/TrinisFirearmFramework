@@ -10,15 +10,20 @@ import io.github.trini3.tff.data.SoundCue;
 import io.github.trini3.tff.projectile.BulletEntity;
 import io.github.trini3.tff.registry.TffEntities;
 import io.github.trini3.tff.registry.TffRegistries;
+import io.netty.buffer.ByteBuf;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.IntFunction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.ByIdMap;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.HumanoidArm;
@@ -29,10 +34,10 @@ import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Gun rules: firing, reloading and state upkeep. The server is authoritative; the shooter's client
- * runs the same checks ({@link #findAmmo}, {@link GunMath#cooledDown}) to predict its own shots and
- * reloads, and plays its own sounds and effects right away. That is why sounds and smoke sent from
- * here skip the shooter.
+ * Gun rules: firing, working manual actions, reloading and state upkeep. The server is
+ * authoritative; the shooter's client runs the same checks ({@link #findAmmo},
+ * {@link GunMath#cooledDown}) to predict its own shots and reloads, and plays its own sounds and
+ * effects right away. That is why sounds and smoke sent from here skip the shooter.
  */
 public final class GunLogic {
 	/** Ticks of fire-rate slack, so a client firing exactly on time is never refused because of jitter. */
@@ -42,20 +47,63 @@ public final class GunLogic {
 	 * refused. The shooter's client starts (and so ends) its reload a little earlier than the server.
 	 */
 	public static final int RELOAD_TOLERANCE = 3;
+	/** Like {@link #RELOAD_TOLERANCE}, for the end of working a manual action. */
+	public static final int ACTION_TOLERANCE = 3;
 
-	public enum FireResult { FIRED, NOT_A_GUN, COOLDOWN, RELOADING, EMPTY }
+	/**
+	 * What a click is meant to do, as the shooter's client predicted it. The server only does that,
+	 * so a client that is a little behind never fires a round it showed as working the bolt.
+	 */
+	public enum Click {
+		/** Fire, or click on an empty chamber. */
+		FIRE,
+		/** Work the manual action, throwing out the spent case. */
+		CYCLE,
+		/** Skip the rest of a round-by-round reload to its end step (close the bolt). */
+		CLOSE,
+		/** Whatever the gun is ready for (for callers that don't predict, such as tests). */
+		ANY;
 
-	public enum ReloadResult { STARTED, NOT_A_GUN, ALREADY_RELOADING, FULL, NO_AMMO }
+		private static final IntFunction<Click> BY_ID = ByIdMap.continuous(Click::ordinal, values(), ByIdMap.OutOfBoundsStrategy.ZERO);
+		public static final StreamCodec<ByteBuf, Click> STREAM_CODEC = ByteBufCodecs.idMapper(BY_ID, Click::ordinal);
+	}
+
+	public enum FireResult {
+		FIRED,
+		NOT_A_GUN,
+		COOLDOWN,
+		RELOADING,
+		EMPTY,
+		/** Started working the manual action. */
+		CYCLED,
+		/** Still working the manual action. */
+		CYCLING,
+		/** A shot was asked for, but the action needs working first. */
+		SPENT,
+		/** Skipped the rest of a round-by-round reload to its end step. */
+		CLOSING,
+		/** There was nothing to do for the click (working an action that is clear, closing with no reload). */
+		NOTHING
+	}
+
+	public enum ReloadResult { STARTED, NOT_A_GUN, ALREADY_RELOADING, FULL, NO_AMMO, CYCLING }
 
 	private GunLogic() {}
 
-	/**
-	 * Fires the gun in the player's main hand.
-	 *
-	 * @param yRot aim yaw sent by the client (like vanilla's use-item packet)
-	 * @param xRot aim pitch sent by the client
-	 */
+	/** Clicks the gun in the player's main hand, doing whatever it is ready for. */
 	public static FireResult tryFire(Player player, float yRot, float xRot) {
+		return tryFire(player, yRot, xRot, Click.ANY);
+	}
+
+	/**
+	 * Clicks the gun in the player's main hand: fires it, works its manual action, or ends a
+	 * round-by-round reload, depending on its state and on what the click is meant to do.
+	 *
+	 * @param yRot  aim yaw sent by the client (like vanilla's use-item packet)
+	 * @param xRot  aim pitch sent by the client
+	 * @param click what the client predicted the click does
+	 */
+	public static FireResult tryFire(Player player, float yRot, float xRot, Click click) {
 		if (!(player.level() instanceof ServerLevel level)) {
 			return FireResult.NOT_A_GUN;
 		}
@@ -74,12 +122,44 @@ public final class GunLogic {
 		if (!GunMath.cooledDown(now, state.lastShot(), gun.fireInterval(), COOLDOWN_TOLERANCE)) {
 			return FireResult.COOLDOWN;
 		}
-		if (state.reloading() && gun.reload().mode() == GunDefinition.ReloadMode.MAGAZINE) {
-			if (now < state.reloadEnd() - RELOAD_TOLERANCE) {
-				return FireResult.RELOADING;
+		if (state.cycling()) {
+			if (now < state.cycleEnd() - ACTION_TOLERANCE) {
+				return FireResult.CYCLING;
 			}
-			finishReloadStep(player, stack, level, gun, state);
-			state = GunItem.state(stack);
+			// The shooter's client finished working the action a moment before us.
+			state = state.withSpent(false).withoutCycle();
+			GunItem.setState(stack, state);
+		}
+		if (state.reloading()) {
+			if (gun.reload().mode() == GunDefinition.ReloadMode.MAGAZINE || state.inEndStep()) {
+				if (now < state.reloadEnd() - RELOAD_TOLERANCE) {
+					return FireResult.RELOADING;
+				}
+				finishReloadStep(player, stack, level, gun, state);
+				state = GunItem.state(stack);
+			} else if (gun.reloadEndsWithStep()) {
+				startEndStep(level, player, stack, gun, state, now);
+				return FireResult.CLOSING;
+			}
+			// Otherwise the shot below interrupts the round-by-round reload.
+		}
+		boolean spent = state.spent() && gun.manualAction();
+		if (click == Click.ANY) {
+			click = spent ? Click.CYCLE : Click.FIRE;
+		}
+		if (click == Click.CLOSE) {
+			return FireResult.NOTHING;
+		}
+		if (spent) {
+			if (click != Click.CYCLE) {
+				return FireResult.SPENT;
+			}
+			GunItem.setState(stack, state.withCycle(now, now + gun.action().ticks()));
+			playCues(level, player, gun.action().sounds(), 0);
+			return FireResult.CYCLED;
+		}
+		if (click == Click.CYCLE) {
+			return FireResult.NOTHING;
 		}
 		Optional<AmmoDefinition> ammo = state.ammo().flatMap(key -> TffRegistries.ammo(level.registryAccess(), key));
 		if (state.rounds() <= 0 || ammo.isEmpty()) {
@@ -90,8 +170,9 @@ public final class GunLogic {
 		}
 
 		boolean aiming = GunItem.isAiming(player, stack);
-		// Firing interrupts a per-round reload and always clears reload timing.
-		GunItem.setState(stack, state.withShot(now));
+		// Firing interrupts a per-round reload and always clears reload timing. A manual action
+		// keeps the case until the shooter works it.
+		GunItem.setState(stack, state.withShot(now, gun.manualAction()));
 		spawnProjectiles(level, player, stack, gun, ammo.get(), yRot, xRot, aiming);
 		gun.sounds().fire().ifPresent(sound -> playToOthers(level, player, sound, 1f, 1f));
 		muzzleSmokeForOthers(level, player, gun, yRot, xRot, aiming);
@@ -167,12 +248,17 @@ public final class GunLogic {
 		}
 		GunDefinition gun = maybeGun.get();
 		GunState state = GunItem.state(stack).withCapacity(gun.capacity());
+		long now = level.getGameTime();
+		if (state.cycling() && now >= state.cycleEnd() - ACTION_TOLERANCE) {
+			// The shooter's client finished working the action a moment before us.
+			state = state.withSpent(false).withoutCycle();
+		}
 		ReloadResult check = checkReload(player, gun, state, level.registryAccess());
 		if (check != ReloadResult.STARTED) {
 			return check;
 		}
-		long now = level.getGameTime();
-		GunItem.setState(stack, state.withReload(now, now + gun.reload().ticks(), 0));
+		// Opening the action to load also throws out a spent case.
+		GunItem.setState(stack, state.withSpent(false).withReload(now, now + gun.reload().ticks(), 0));
 		playCues(level, player, gun.reload().sounds(), 0);
 		return ReloadResult.STARTED;
 	}
@@ -181,6 +267,9 @@ public final class GunLogic {
 	public static ReloadResult checkReload(Player player, GunDefinition gun, GunState state, HolderLookup.Provider registries) {
 		if (state.reloading()) {
 			return ReloadResult.ALREADY_RELOADING;
+		}
+		if (state.cycling()) {
+			return ReloadResult.CYCLING;
 		}
 		if (state.rounds() >= gun.capacity()) {
 			return ReloadResult.FULL;
@@ -199,10 +288,29 @@ public final class GunLogic {
 		}
 		GunDefinition gun = maybeGun.get();
 		GunState state = GunItem.state(stack);
-		if (state.capacity() != gun.capacity()) {
-			// Keeps the client's ammo bar right, also after a datapack changes the capacity.
-			state = state.withCapacity(gun.capacity());
+		boolean spent = state.spent() && gun.manualAction();
+		if (state.capacity() != gun.capacity() || state.spent() != spent) {
+			// Keeps the client's ammo bar right, also after a datapack changes the capacity (or
+			// takes away a manual action that still held a case).
+			state = state.withCapacity(gun.capacity()).withSpent(spent);
 			GunItem.setState(stack, state);
+		}
+		long now = level.getGameTime();
+		if (state.cycling()) {
+			if (!selected) {
+				// Put away mid-way: the case stays in, so the action needs working again.
+				state = state.withoutCycle();
+				GunItem.setState(stack, state);
+			} else {
+				long elapsed = now - state.cycleStart();
+				if (elapsed >= 1) {
+					playCues(level, player, gun.action().sounds(), elapsed);
+				}
+				if (now >= state.cycleEnd()) {
+					state = state.withSpent(false).withoutCycle();
+					GunItem.setState(stack, state);
+				}
+			}
 		}
 		if (!state.reloading()) {
 			return;
@@ -211,11 +319,10 @@ public final class GunLogic {
 			GunItem.setState(stack, state.withoutReload());
 			return;
 		}
-		long now = level.getGameTime();
 		long elapsed = now - state.reloadStart();
 		if (elapsed >= 1) {
 			// Tick 0 cues were played when the step started.
-			playCues(level, player, state.reloadStep() == 0 ? gun.reload().sounds() : gun.reload().roundSounds(), elapsed);
+			playCues(level, player, gun.reload().soundsFor(state.reloadStep()), elapsed);
 		}
 		if (now >= state.reloadEnd()) {
 			finishReloadStep(player, stack, level, gun, state);
@@ -223,24 +330,34 @@ public final class GunLogic {
 	}
 
 	private static void finishReloadStep(Player player, ItemStack stack, ServerLevel level, GunDefinition gun, GunState state) {
-		Optional<AmmoMatch> match = findAmmo(player, gun, state, level.registryAccess());
-		if (match.isEmpty()) {
+		long now = level.getGameTime();
+		if (state.inEndStep()) {
 			GunItem.setState(stack, state.withoutReload());
 			return;
 		}
-		AmmoMatch ammo = match.get();
 		boolean perRound = gun.reload().mode() == GunDefinition.ReloadMode.PER_ROUND;
-		int wanted = perRound ? 1 : gun.capacity() - state.rounds();
-		int loaded = ammo.take(wanted);
-		GunState next = state.withRounds(state.rounds() + loaded, Optional.of(ammo.key()));
-
-		long now = level.getGameTime();
+		GunState next = state;
+		int loaded = 0;
+		Optional<AmmoMatch> match = findAmmo(player, gun, state, level.registryAccess());
+		if (match.isPresent()) {
+			AmmoMatch ammo = match.get();
+			loaded = ammo.take(perRound ? 1 : gun.capacity() - state.rounds());
+			next = state.withRounds(state.rounds() + loaded, Optional.of(ammo.key()));
+		}
 		if (perRound && loaded > 0 && next.rounds() < gun.capacity() && findAmmo(player, gun, next, level.registryAccess()).isPresent()) {
 			GunItem.setState(stack, next.withReload(now, now + gun.reload().roundTicks(), state.reloadStep() + 1));
 			playCues(level, player, gun.reload().roundSounds(), 0);
+		} else if (gun.reloadEndsWithStep()) {
+			// Last round in (or out of ammo): close up.
+			startEndStep(level, player, stack, gun, next, now);
 		} else {
 			GunItem.setState(stack, next.withoutReload());
 		}
+	}
+
+	private static void startEndStep(ServerLevel level, Player player, ItemStack stack, GunDefinition gun, GunState state, long now) {
+		GunItem.setState(stack, state.withReload(now, now + gun.reload().endTicks(), GunState.END_STEP));
+		playCues(level, player, gun.reload().endSounds(), 0);
 	}
 
 	/**

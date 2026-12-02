@@ -1,0 +1,11 @@
+{
+  "item": "mosin:762x54r_round",
+  "damage": 22.0,
+  "min_damage": 12.0,
+  "falloff_start": 150,
+  "falloff_end": 300,
+  "speed": 16.0,
+  "gravity": 0.01,
+  "drag": 0.99,
+  "lifetime": 40
+}

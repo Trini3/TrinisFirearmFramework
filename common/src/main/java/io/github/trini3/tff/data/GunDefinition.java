@@ -24,7 +24,9 @@ import net.minecraft.util.StringRepresentable;
  * @param ammo               accepted ammo types, in reload preference order
  * @param capacity           rounds held when fully loaded
  * @param fireMode           semi (one shot per click) or auto (hold to fire)
- * @param fireInterval       minimum ticks between shots
+ * @param fireInterval       minimum ticks between shots (for a manual action, also between a shot
+ *                           and working the action)
+ * @param action             whether the gun works its own action or the shooter does (bolt action)
  * @param reload             reload timing and sounds
  * @param spread             cone half-angles in degrees
  * @param recoil             camera kick per shot in degrees
@@ -40,6 +42,7 @@ public record GunDefinition(
 	int capacity,
 	FireMode fireMode,
 	int fireInterval,
+	Action action,
 	Reload reload,
 	Spread spread,
 	Recoil recoil,
@@ -55,6 +58,7 @@ public record GunDefinition(
 		ExtraCodecs.intRange(1, 1024).fieldOf("capacity").forGetter(GunDefinition::capacity),
 		FireMode.CODEC.optionalFieldOf("fire_mode", FireMode.SEMI).forGetter(GunDefinition::fireMode),
 		ExtraCodecs.intRange(1, 1200).optionalFieldOf("fire_interval", 10).forGetter(GunDefinition::fireInterval),
+		Action.CODEC.optionalFieldOf("action", Action.AUTOMATIC).forGetter(GunDefinition::action),
 		Reload.CODEC.fieldOf("reload").forGetter(GunDefinition::reload),
 		Spread.CODEC.optionalFieldOf("spread", Spread.DEFAULT).forGetter(GunDefinition::spread),
 		Recoil.CODEC.optionalFieldOf("recoil", Recoil.DEFAULT).forGetter(GunDefinition::recoil),
@@ -69,6 +73,16 @@ public record GunDefinition(
 
 	public boolean accepts(AttachmentSlot slot, ResourceKey<AttachmentDefinition> attachment) {
 		return this.attachments.getOrDefault(slot, List.of()).contains(attachment);
+	}
+
+	/** Whether the shooter works the action by hand after every shot (bolt, lever or pump action). */
+	public boolean manualAction() {
+		return this.action.mode() == ActionMode.MANUAL;
+	}
+
+	/** Whether a click during a round-by-round reload ends it with the {@code end} step instead of firing. */
+	public boolean reloadEndsWithStep() {
+		return this.reload.mode() == ReloadMode.PER_ROUND && this.reload.endTicks() > 0;
 	}
 
 	public enum FireMode implements StringRepresentable {
@@ -88,10 +102,48 @@ public record GunDefinition(
 		}
 	}
 
+	public enum ActionMode implements StringRepresentable {
+		/** The gun chambers the next round by itself: every click can fire. */
+		AUTOMATIC("automatic"),
+		/** After every shot the next click works the action (a bolt, lever or pump), and the click after that fires. */
+		MANUAL("manual");
+
+		public static final Codec<ActionMode> CODEC = StringRepresentable.fromEnum(ActionMode::values);
+		private final String name;
+
+		ActionMode(String name) {
+			this.name = name;
+		}
+
+		@Override
+		public String getSerializedName() {
+			return this.name;
+		}
+	}
+
+	/**
+	 * How the next round gets into the chamber after a shot.
+	 *
+	 * @param mode   automatic (the gun does it) or manual (the shooter clicks to work the action)
+	 * @param ticks  how long working a manual action takes
+	 * @param sounds sounds timed from the start of working the action
+	 */
+	public record Action(ActionMode mode, int ticks, List<SoundCue> sounds) {
+		public static final Action AUTOMATIC = new Action(ActionMode.AUTOMATIC, 10, List.of());
+		public static final Codec<Action> CODEC = RecordCodecBuilder.create(i -> i.group(
+			ActionMode.CODEC.optionalFieldOf("mode", ActionMode.AUTOMATIC).forGetter(Action::mode),
+			ExtraCodecs.intRange(1, 1200).optionalFieldOf("ticks", AUTOMATIC.ticks).forGetter(Action::ticks),
+			SoundCue.LIST_CODEC.optionalFieldOf("sounds", List.of()).forGetter(Action::sounds)
+		).apply(i, Action::new));
+	}
+
 	public enum ReloadMode implements StringRepresentable {
 		/** Loads every missing round at once after {@code ticks} (magazines, break actions). */
 		MAGAZINE("magazine"),
-		/** Loads one round after {@code ticks}, then one every {@code round_ticks} (tube shotguns). Firing interrupts it. */
+		/**
+		 * Loads one round after {@code ticks}, then one every {@code round_ticks} (tube shotguns, bolt
+		 * actions). Firing interrupts it, or, when it has an end step, a click skips to the end step.
+		 */
 		PER_ROUND("per_round");
 
 		public static final Codec<ReloadMode> CODEC = StringRepresentable.fromEnum(ReloadMode::values);
@@ -111,17 +163,28 @@ public record GunDefinition(
 	 * @param mode        how rounds go in
 	 * @param ticks       length of the whole reload (magazine) or of the first round (per round)
 	 * @param roundTicks  length of each further round (per round only)
+	 * @param endTicks    length of a closing step after the last round, such as pushing a bolt home
+	 *                    (per round only; 0 = none). The gun can't fire until it is over
 	 * @param sounds      sounds timed from the start of the reload
 	 * @param roundSounds sounds timed from the start of each further round (per round only)
+	 * @param endSounds   sounds timed from the start of the end step
 	 */
-	public record Reload(ReloadMode mode, int ticks, int roundTicks, List<SoundCue> sounds, List<SoundCue> roundSounds) {
+	public record Reload(ReloadMode mode, int ticks, int roundTicks, int endTicks, List<SoundCue> sounds, List<SoundCue> roundSounds,
+						 List<SoundCue> endSounds) {
 		public static final Codec<Reload> CODEC = RecordCodecBuilder.create(i -> i.group(
 			ReloadMode.CODEC.optionalFieldOf("mode", ReloadMode.MAGAZINE).forGetter(Reload::mode),
 			ExtraCodecs.intRange(1, 1200).fieldOf("ticks").forGetter(Reload::ticks),
 			ExtraCodecs.intRange(1, 1200).optionalFieldOf("round_ticks", 10).forGetter(Reload::roundTicks),
+			ExtraCodecs.intRange(0, 1200).optionalFieldOf("end_ticks", 0).forGetter(Reload::endTicks),
 			SoundCue.LIST_CODEC.optionalFieldOf("sounds", List.of()).forGetter(Reload::sounds),
-			SoundCue.LIST_CODEC.optionalFieldOf("round_sounds", List.of()).forGetter(Reload::roundSounds)
+			SoundCue.LIST_CODEC.optionalFieldOf("round_sounds", List.of()).forGetter(Reload::roundSounds),
+			SoundCue.LIST_CODEC.optionalFieldOf("end_sounds", List.of()).forGetter(Reload::endSounds)
 		).apply(i, Reload::new));
+
+		/** The sounds of reload step {@code step} ({@link GunState#END_STEP} for the end step). */
+		public List<SoundCue> soundsFor(int step) {
+			return step == GunState.END_STEP ? this.endSounds : step == 0 ? this.sounds : this.roundSounds;
+		}
 	}
 
 	public record Spread(float hip, float aim) {

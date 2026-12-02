@@ -2,16 +2,17 @@
 
 A gun is one line of Java, a few JSON files of stats, and assets: its parts as ordinary item models,
 an item model of type `tff:gun` that puts them together, and an animation file that moves them.
-The test shotgun is a complete example, and the numbers below come from it.
+The test shotgun is a complete example, and the numbers below come from it. The test Mosin-Nagant
+is the example of a bolt action (see [Manual actions](#manual-actions)).
 
-| What | Shotgun file (resources under `common/src/main/resources/`) |
-|---|---|
-| Registration | `common/src/main/java/io/github/trini3/tff/testgun/TestShotgun.java` |
-| Stats | `data/shotgun/tff/gun/shotgun.json`, `data/shotgun/tff/ammo/buckshot.json`, `data/shotgun/tff/attachment/scope.json` |
-| Item model | `assets/shotgun/items/shotgun.json` |
-| Part models | `assets/shotgun/models/item/shotgun_*.json`, `scope_on_shotgun.json` |
-| Display transforms | `assets/shotgun/models/item/shotgun.json` (the whole, unsplit model) |
-| Animation | `assets/shotgun/tff/animations/shotgun.json` |
+| What | Shotgun file (resources under `common/src/main/resources/`) | Mosin-Nagant file |
+|---|---|---|
+| Registration | `common/src/main/java/io/github/trini3/tff/testgun/TestShotgun.java` | `.../testgun/TestMosin.java` |
+| Stats | `data/shotgun/tff/gun/shotgun.json`, `data/shotgun/tff/ammo/buckshot.json`, `data/shotgun/tff/attachment/scope.json` | `data/mosin/tff/gun/mosin_nagant.json`, `data/mosin/tff/ammo/762x54r.json` |
+| Item model | `assets/shotgun/items/shotgun.json` | `assets/mosin/items/mosin_nagant.json` |
+| Part models | `assets/shotgun/models/item/shotgun_*.json`, `scope_on_shotgun.json` | `assets/mosin/models/item/mosin_nagant_*.json` (split by `tools/models/gen_mosin_parts.py`) |
+| Display transforms | `assets/shotgun/models/item/shotgun.json` (the whole, unsplit model) | `assets/mosin/models/item/mosin_nagant.json` |
+| Animation | `assets/shotgun/tff/animations/shotgun.json` | `assets/mosin/tff/animations/mosin_nagant.json`, written by `tools/animations/gen_mosin_nagant.py` |
 
 Positions are in model pixels (the numbers in a model's elements, 16 to a block) and angles in
 degrees. Guns are modelled like any held item: lying along the Z axis, muzzle toward -Z (north), Y up.
@@ -47,11 +48,16 @@ and they are synced to clients, so the shooter's client predicts its own shots a
 | `capacity` | required | Rounds when full (1 to 1024) |
 | `fire_mode` | `semi` | `semi`: one shot per click. `auto`: keeps firing while held |
 | `fire_interval` | 10 | Fewest ticks between shots |
-| `reload.mode` | `magazine` | `magazine`: every missing round goes in at the end. `per_round`: one round after `ticks`, then one every `round_ticks`, and a shot interrupts it (tube magazines) |
+| `action.mode` | `automatic` | `automatic`: the gun readies the next round itself. `manual`: after every shot the next click works the action (a bolt or a pump) instead of firing |
+| `action.ticks` | 10 | How long working a manual action takes |
+| `action.sounds` | none | Sound cues timed from the start of working the action |
+| `reload.mode` | `magazine` | `magazine`: every missing round goes in at the end. `per_round`: one round after `ticks`, then one every `round_ticks`, and a shot interrupts it (tube magazines, a bolt action's internal magazine) |
 | `reload.ticks` | required | Length of the whole reload (magazine) or of the first round (per round) |
 | `reload.round_ticks` | 10 | Length of each further round (per round only) |
+| `reload.end_ticks` | 0 | Per round only: length of a closing step after the last round, such as pushing a bolt home. With one, a click during the reload skips to it instead of firing |
 | `reload.sounds` | none | Sound cues timed from the start of the reload |
 | `reload.round_sounds` | none | Sound cues timed from the start of each further round (per round only) |
+| `reload.end_sounds` | none | Sound cues timed from the start of the closing step |
 | `spread.hip`, `spread.aim` | 4, 1 | Half-angle of the shot cone in degrees, from the hip and aiming. With a patterned ammo it moves the whole pattern instead (see below) |
 | `recoil.pitch` | 2 | Upward camera kick per shot, in degrees |
 | `recoil.yaw` | 0.5 | Largest sideways kick, in degrees (random direction) |
@@ -74,6 +80,26 @@ A sound is written `{"sound_id": "mymod:item.rifle.fire"}`, naming any sound in 
 `volume` is 0 to 4 (default 1) and `pitch` 0.5 to 2 (default 1, plus a little random spread). The
 server plays cues for everyone nearby and the shooter's client plays them straight away, on the
 same tick. Put them on the moments the reload animation shows: tick = seconds × 20.
+
+### Manual actions
+
+A gun with `"action": {"mode": "manual"}` keeps the case of every shot in until the shooter works
+the action: the click after a shot plays the `cycle` clip and the `action.sounds` for
+`action.ticks`, and only the click after that fires. Putting the gun away halfway leaves the case
+in, and a reload opens the action anyway, so it clears it too. The Mosin-Nagant's:
+
+```json
+"action": {"mode": "manual", "ticks": 16, "sounds": [
+  {"tick": 2, "sound": {"sound_id": "mosin:item.mosin_nagant.bolt_open"}},
+  {"tick": 8, "sound": {"sound_id": "mosin:item.mosin_nagant.bolt_close"}}]},
+"reload": {"mode": "per_round", "ticks": 24, "round_ticks": 12, "end_ticks": 12, ...}
+```
+
+Its reload opens the bolt and loads the first round (24 ticks), loads the others one at a time (12
+each), and closes the bolt when the rifle is full or the shooter runs out of rounds (12). A click
+while loading closes the bolt on the rounds already in. The shooter's client tells the server what
+it showed the click doing (fire, work the action or close), and the server only does that, so a
+client a little out of step never fires a round it showed as working the bolt.
 
 ### Ammo: `data/<ns>/tff/ammo/<name>.json`
 
@@ -156,7 +182,13 @@ the complete, unsplit model, which then still works as a plain static item. Its
   blocks right of, 0.45 below and 0.85 in front of the eye.
 - Leave out `firstperson_lefthand`: left-handed players get the right-handed setup mirrored.
 
-The other entries (`thirdperson_righthand`, `gui`, `ground`, `fixed`) work as for any item.
+The other entries (`thirdperson_righthand`, `gui`, `ground`, `fixed`) work as for any item. In third
+person the player holds a gun with vanilla's crossbow pose (the bow pose while aiming), arms out in
+front, so a `thirdperson_righthand` rotation near `[0, 0, 0]` points the gun along the arm. The test
+guns use `[3, -11, 0]`, which levels it and turns it back toward straight ahead, with the
+`translation` putting the grip in the hand. A resource pack's transform made for vanilla's normal
+held-item pose points the gun up at the sky instead. `tools/preview/thirdperson.py mymod:rifle --out
+third.png` draws the player holding the gun from the side, the front and above.
 
 ### Item model: `assets/<ns>/items/<gun>.json`
 
@@ -286,14 +318,17 @@ The framework plays clips by name. All are optional.
 | `loaded`, `empty` | Held while the gun has rounds, or none (a slide locked back, a hammer down) |
 | `fire` | Once per shot. `fire_aim` replaces it while aiming; without one, `fire` plays at 60% while aiming |
 | `dry_fire` | Once per trigger pull on an empty gun |
+| `cycle` | While working a manual action, stretched over `action.ticks`. `cycle_aim` replaces it while aiming, if there is one |
 | `reload` | During a reload, stretched over `reload.ticks` |
 | `reload_round` | For each further round of a `per_round` reload, stretched over `round_ticks`. Without it, `reload` plays again |
+| `reload_end` | During the closing step of a reload (`end_ticks`), stretched over it |
 
 Clips add up by weight: a fire kick plays on top of whatever pose the gun is in. Positions and
 rotations add, scales multiply. A clip that doesn't loop holds its last frame, so a clip of
 constant values is simply a pose (that is how `aim` and `sprint` usually look). Give the `reload`
 clip a `length` of `reload.ticks / 20` seconds, so its keyframe times are real seconds and line up
-with the sound cues (the shotgun's is 1.8 for 36 ticks).
+with the sound cues (the shotgun's is 1.8 for 36 ticks). When a reload step is cut short (a click
+closes the bolt mid-round), its clip fades out over 0.2 seconds while the next one fades in.
 
 A clip has `length` in seconds (defaults to its last keyframe), `loop` (default false) and
 `bones`, which maps bone names to `position`, `rotation` and `scale` channels. A channel is a
@@ -326,12 +361,14 @@ practice that means:
   without launching the game: flat-coloured boxes with the crosshair and the hotbar marked, through
   the same transforms as the game. Add `--aim 1`, `--sprint 1`, `--fire 0.04` (seconds since the
   shot), `--reload 0.5` (progress), `--attachment mymod:rifle_scope`, or `--reload-sheet 12` for a
-  sheet of reload frames. It needs numpy and Pillow and reads files under `common/src/main/resources`.
+  sheet of reload frames. `--sheet cycle` (or `reload`, `reload_round`, `reload_end`) with
+  `--frames 12` draws a sheet of any of those clips. It needs numpy and Pillow and reads files under
+  `common/src/main/resources`.
 - In game, F3+T reloads animation files along with the models, so keyframes can be tuned without
   restarting.
-- `./gradlew :fabric:runClientGameTest` plays the shotgun's in-game test and saves screenshots of
-  every animation (see [KNOWN_ISSUES.md](KNOWN_ISSUES.md) for running it in the cloud). Copy it for
-  a new gun.
+- `./gradlew :fabric:runClientGameTest` plays the shotgun's and the Mosin-Nagant's in-game tests and
+  saves screenshots of every animation (see [KNOWN_ISSUES.md](KNOWN_ISSUES.md) for running it in the
+  cloud). Copy one for a new gun.
 - A part whose `bone` isn't in the animation file is drawn still. A missing or broken animation
   file leaves the whole gun still and without arms, and the log says what failed to load.
 

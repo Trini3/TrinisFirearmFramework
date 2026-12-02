@@ -10,7 +10,7 @@ public final class TffNetwork {
 	public static void init() {
 		TffPlatform.INSTANCE.registerServerbound(FireGunPayload.TYPE, FireGunPayload.CODEC, (payload, player) -> {
 			if (Float.isFinite(payload.yRot()) && Float.isFinite(payload.xRot())) {
-				GunLogic.tryFire(player, Mth.wrapDegrees(payload.yRot()), Mth.clamp(payload.xRot(), -90f, 90f));
+				GunLogic.tryFire(player, Mth.wrapDegrees(payload.yRot()), Mth.clamp(payload.xRot(), -90f, 90f), payload.click());
 			}
 		});
 		TffPlatform.INSTANCE.registerServerbound(ReloadGunPayload.TYPE, ReloadGunPayload.CODEC, (payload, player) -> GunLogic.startReload(player));

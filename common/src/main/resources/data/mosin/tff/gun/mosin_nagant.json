@@ -1,0 +1,56 @@
+{
+  "ammo": [
+    "mosin:762x54r"
+  ],
+  "capacity": 5,
+  "fire_mode": "semi",
+  "fire_interval": 5,
+  "action": {
+    "mode": "manual",
+    "ticks": 16,
+    "sounds": [
+      {"tick": 2, "sound": {"sound_id": "mosin:item.mosin_nagant.bolt_open"}},
+      {"tick": 8, "sound": {"sound_id": "mosin:item.mosin_nagant.bolt_close"}}
+    ]
+  },
+  "reload": {
+    "mode": "per_round",
+    "ticks": 24,
+    "round_ticks": 12,
+    "end_ticks": 12,
+    "sounds": [
+      {"tick": 4, "sound": {"sound_id": "mosin:item.mosin_nagant.bolt_open"}},
+      {"tick": 21, "sound": {"sound_id": "mosin:item.mosin_nagant.round_in"}}
+    ],
+    "round_sounds": [
+      {"tick": 11, "sound": {"sound_id": "mosin:item.mosin_nagant.round_in"}}
+    ],
+    "end_sounds": [
+      {"tick": 2, "sound": {"sound_id": "mosin:item.mosin_nagant.bolt_close"}}
+    ]
+  },
+  "spread": {
+    "hip": 2.5,
+    "aim": 0
+  },
+  "recoil": {
+    "pitch": 5,
+    "yaw": 1,
+    "recovery": 0.55
+  },
+  "aim": {
+    "zoom": 0.8,
+    "recoil_factor": 0.7
+  },
+  "sounds": {
+    "fire": {"sound_id": "mosin:item.mosin_nagant.fire"},
+    "dry_fire": {"sound_id": "mosin:item.mosin_nagant.dry_fire"}
+  },
+  "muzzle": {
+    "particle": {
+      "type": "minecraft:smoke"
+    },
+    "count": 5,
+    "speed": 0.03
+  }
+}

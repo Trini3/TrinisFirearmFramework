@@ -32,8 +32,21 @@ public final class GunView {
 	public float reloadProgress;
 	/** Reload clip blend: 1 while reloading, fading out after a cancelled reload, else 0. */
 	public float reloadWeight;
-	/** 0 for the first reload step, then 1, 2, ... for each further round of a per-round reload. */
+	/**
+	 * 0 for the first reload step, then 1, 2, ... for each further round of a per-round reload, or
+	 * {@link io.github.trini3.tff.data.GunState#END_STEP} for its end step.
+	 */
 	public int reloadStep;
+	/** A reload step that was cut short, fading out: its progress when it stopped. */
+	public float fadingReloadProgress;
+	/** Blend of the reload step that was cut short, falling from 1 to 0 (the current step rises meanwhile). */
+	public float fadingReloadWeight;
+	/** Which step was cut short (same numbering as {@link #reloadStep}). */
+	public int fadingReloadStep;
+	/** Progress through working a manual action, 0 to 1. */
+	public float cycleProgress;
+	/** Blend of the action clip: 1 while working the action, else 0. */
+	public float cycleWeight;
 
 	public GunView clear() {
 		this.aim = 0f;
@@ -46,6 +59,11 @@ public final class GunView {
 		this.reloadProgress = 0f;
 		this.reloadWeight = 0f;
 		this.reloadStep = 0;
+		this.fadingReloadProgress = 0f;
+		this.fadingReloadWeight = 0f;
+		this.fadingReloadStep = 0;
+		this.cycleProgress = 0f;
+		this.cycleWeight = 0f;
 		return this;
 	}
 }

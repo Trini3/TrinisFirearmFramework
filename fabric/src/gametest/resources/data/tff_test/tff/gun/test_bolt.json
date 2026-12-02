@@ -1,0 +1,7 @@
+{
+  "ammo": ["tff_test:test_shell"],
+  "capacity": 3,
+  "fire_interval": 2,
+  "action": { "mode": "manual", "ticks": 6 },
+  "reload": { "mode": "per_round", "ticks": 4, "round_ticks": 3, "end_ticks": 6 }
+}

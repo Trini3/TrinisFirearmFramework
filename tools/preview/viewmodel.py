@@ -11,6 +11,7 @@ afterwards (./gradlew :fabric:runClientGameTest), since textures and lighting ar
     python3 tools/preview/viewmodel.py shotgun:shotgun --out /tmp/hip.png
     python3 tools/preview/viewmodel.py shotgun:shotgun --aim 1 --out /tmp/aim.png
     python3 tools/preview/viewmodel.py shotgun:shotgun --reload-sheet 12 --out /tmp/reload.png
+    python3 tools/preview/viewmodel.py mosin:mosin_nagant --sheet cycle --frames 12 --out /tmp/cycle.png
 
 Needs numpy and Pillow. Paths are resolved against common/src/main/resources.
 """
@@ -362,8 +363,17 @@ def pose_gun(animation, view, now=0.0):
             once("fire_aim", view["fire"], aim)
         else:
             once("fire", view["fire"], 1 - 0.4 * aim)
+    if view.get("cycle") is not None:
+        aimed = aim if "cycle_aim" in animation.clips else 0.0
+        for name, weight in (("cycle", 1 - aimed), ("cycle_aim", aimed)):
+            clip = animation.clips.get(name)
+            if clip is not None and weight > 0:
+                pose.apply(name, view["cycle"] * clip.length, weight)
     if view["reload"] is not None:
-        name = "reload_round" if view["step"] > 0 and "reload_round" in animation.clips else "reload"
+        if view["step"] < 0:
+            name = "reload_end"
+        else:
+            name = "reload_round" if view["step"] > 0 and "reload_round" in animation.clips else "reload"
         clip = animation.clips.get(name)
         if clip:
             pose.apply(name, view["reload"] * clip.length, 1.0)
@@ -558,6 +568,8 @@ def main():
     ap.add_argument("--reload", type=float, default=None, help="reload progress 0 to 1")
     ap.add_argument("--attachment", action="append", default=[], help="fitted attachment id, e.g. shotgun:scope")
     ap.add_argument("--reload-sheet", type=int, default=0, help="draw this many reload frames on one sheet")
+    ap.add_argument("--sheet", choices=["reload", "reload_round", "reload_end", "cycle"], help="draw frames of this clip on one sheet")
+    ap.add_argument("--frames", type=int, default=12, help="frames on a --sheet")
     ap.add_argument("--columns", type=int, default=4)
     ap.add_argument("--vanilla-arm", action="store_true", help="also draw vanilla's empty-hand arm (grey) for comparison")
     ap.add_argument("--no-arms", action="store_true")
@@ -568,7 +580,20 @@ def main():
     gun = Gun(args.item)
     base = {"aim": args.aim, "sprint": args.sprint, "empty": args.empty, "fire": args.fire, "reload": args.reload, "step": 0}
     extra = vanilla_empty_arm() if args.vanilla_arm else []
-    if args.reload_sheet:
+    if args.sheet:
+        frames = []
+        n = args.frames
+        clip = gun.animation.clips[args.sheet]
+        for i in range(n):
+            progress = i / (n - 1)
+            if args.sheet == "cycle":
+                view = dict(base, cycle=progress)
+            else:
+                view = dict(base, reload=progress, step={"reload": 0, "reload_round": 1, "reload_end": -1}[args.sheet])
+            img = render(gun.quads(view, args.attachment, not args.no_arms) + extra, label="%s %.2fs" % (args.sheet, progress * clip.length))
+            frames.append(img.resize((int(WIDTH * args.scale), int(HEIGHT * args.scale))))
+        sheet(frames, args.columns).save(args.out)
+    elif args.reload_sheet:
         frames = []
         n = args.reload_sheet
         length = gun.animation.clips["reload"].length

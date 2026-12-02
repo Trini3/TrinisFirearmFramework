@@ -3,6 +3,7 @@ package io.github.trini3.tff.client.render;
 import io.github.trini3.tff.anim.GunAnimation;
 import io.github.trini3.tff.anim.Pose;
 import io.github.trini3.tff.client.gun.GunView;
+import io.github.trini3.tff.data.GunState;
 import java.util.Optional;
 
 /**
@@ -13,8 +14,11 @@ import java.util.Optional;
  *       holds its last frame, so a one-keyframe clip is simply a pose</li>
  *   <li>one-shot clips from the moment they started: {@code fire} (or {@code fire_aim} while
  *       aiming), {@code dry_fire}</li>
- *   <li>the reload clip, {@code reload} for the first step and {@code reload_round} for each
- *       further round, stretched over the step's length</li>
+ *   <li>{@code cycle}, working a manual action (a bolt), stretched over the action's length
+ *       (or {@code cycle_aim} while aiming, if the animation has one)</li>
+ *   <li>the reload clip, {@code reload} for the first step, {@code reload_round} for each
+ *       further round and {@code reload_end} for the end step, stretched over the step's length.
+ *       A step cut short fades out while the next one fades in</li>
  * </ol>
  * Clips add up, so a fire kick plays on top of whatever pose the gun is in.
  */
@@ -55,11 +59,30 @@ public final class GunPoser {
 		if (view.dryAge >= 0f) {
 			animation.clip("dry_fire").ifPresent(clip -> once(pose, clip, view.dryAge, 1f, viewBones));
 		}
+		if (view.cycleWeight > 0f) {
+			Optional<GunAnimation.Bound> cycle = animation.clip("cycle");
+			Optional<GunAnimation.Bound> cycleAim = animation.clip("cycle_aim");
+			float aimed = cycleAim.isPresent() ? view.aim : 0f;
+			cycle.ifPresent(clip -> stretched(pose, clip, view.cycleProgress, view.cycleWeight * (1f - aimed), viewBones));
+			cycleAim.ifPresent(clip -> stretched(pose, clip, view.cycleProgress, view.cycleWeight * aimed, viewBones));
+		}
+		if (view.fadingReloadWeight > 0f) {
+			reloadClip(animation, view.fadingReloadStep).ifPresent(reload ->
+				pose.apply(reload, view.fadingReloadProgress * reload.length(), view.fadingReloadWeight, viewBones));
+		}
 		if (view.reloadWeight > 0f) {
-			Optional<GunAnimation.Bound> clip = view.reloadStep > 0 ? animation.clip("reload_round") : Optional.empty();
-			clip.or(() -> animation.clip("reload")).ifPresent(reload ->
+			reloadClip(animation, view.reloadStep).ifPresent(reload ->
 				pose.apply(reload, view.reloadProgress * reload.length(), view.reloadWeight, viewBones));
 		}
+	}
+
+	/** The clip of reload step {@code step}. Without a {@code reload_round} clip, further rounds play {@code reload}. */
+	private static Optional<GunAnimation.Bound> reloadClip(GunAnimation animation, int step) {
+		if (step == GunState.END_STEP) {
+			return animation.clip("reload_end");
+		}
+		Optional<GunAnimation.Bound> clip = step > 0 ? animation.clip("reload_round") : Optional.empty();
+		return clip.or(() -> animation.clip("reload"));
 	}
 
 	/** The pose the gun settles into when fully aimed, used to line the sights up. */
@@ -82,6 +105,13 @@ public final class GunPoser {
 	private static void once(Pose pose, GunAnimation.Bound clip, float age, float weight, boolean viewBones) {
 		if (weight > 0f && age <= clip.length()) {
 			pose.apply(clip, age, weight, viewBones);
+		}
+	}
+
+	/** Plays {@code clip} stretched over an action: {@code progress} 0 is its start, 1 its end. */
+	private static void stretched(Pose pose, GunAnimation.Bound clip, float progress, float weight, boolean viewBones) {
+		if (weight > 0f) {
+			pose.apply(clip, progress * clip.length(), weight, viewBones);
 		}
 	}
 }

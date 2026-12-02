@@ -23,14 +23,17 @@ import org.joml.Vector3fc;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The local player's gun, predicted. Shots and reloads start here the moment the player asks,
- * with their sounds, smoke, recoil and animation, and the request goes to the server, which
+ * The local player's gun, predicted. Shots, bolt work and reloads start here the moment the player
+ * asks, with their sounds, smoke, recoil and animation, and the request goes to the server, which
  * decides for real. The synced gun state then confirms (or corrects) the prediction:
  * <ul>
  *   <li>shots: each confirmed shot lowers the server's round count; unconfirmed shots are
  *       forgotten after {@link #CONFIRM_TICKS}</li>
  *   <li>reloads: the server's reload start confirms ours; if none comes, or the server stops the
- *       reload early, ours fades out</li>
+ *       reload early, ours fades out. If the server closes up a round-by-round reload sooner
+ *       than we expected (it ran out of rounds to load), ours closes up too</li>
+ *   <li>manual actions: whether a spent case is in the chamber follows our own prediction, and
+ *       the server's state again once it has had {@link #CONFIRM_TICKS} to catch up</li>
  * </ul>
  * Animation times use {@link ClientClock}, so they never jump when the server corrects the
  * world time. Only the main-hand gun is tracked; switching slots resets everything.
@@ -66,10 +69,17 @@ public final class LocalGun {
 	private static boolean awaitingReloadConfirm;
 	private static long reloadRequestTick = NEVER;
 	private static long lastReloadEndTick = NEVER;
-	private static int lastReloadStep = -1;
+	private static int lastReloadStep = Integer.MIN_VALUE;
+	/** A reload step that was cut short, fading out (into the next step, if one started). */
 	private static double cancelTime = Double.NEGATIVE_INFINITY;
 	private static float cancelProgress;
 	private static int cancelStep;
+
+	private static boolean spent;
+	private static boolean cycling;
+	private static long cycleStartTick;
+	private static int cycleTicks = 1;
+	private static long lastActionTick = NEVER;
 
 	private static float aimRamp;
 	private static float sprintRamp;
@@ -93,9 +103,12 @@ public final class LocalGun {
 		assumeFullUntil = NEVER;
 		reloading = false;
 		awaitingReloadConfirm = false;
-		lastReloadStep = -1;
+		lastReloadStep = Integer.MIN_VALUE;
 		lastReloadEndTick = NEVER;
 		cancelTime = Double.NEGATIVE_INFINITY;
+		spent = false;
+		cycling = false;
+		lastActionTick = NEVER;
 		aimRamp = 0f;
 		sprintRamp = 0f;
 		emptyRamp = 0f;
@@ -133,9 +146,11 @@ public final class LocalGun {
 			slot = selected;
 			gunKey = key;
 			server = state;
+			spent = state.spent() && gun.manualAction();
 		}
 		long now = ClientClock.ticks();
 		reconcile(player, gun, state, now);
+		advanceCycle(player, gun, now);
 		advanceReload(player, gun, now);
 	}
 
@@ -155,12 +170,16 @@ public final class LocalGun {
 
 		boolean serverStarted = state.reloading() && (state.reloadStart() != server.reloadStart() || !server.reloading());
 		if (serverStarted) {
+			int ticks = (int) Math.max(1L, state.reloadEnd() - state.reloadStart());
 			if (awaitingReloadConfirm) {
 				awaitingReloadConfirm = false;
-			} else if (!reloading && !(state.reloadStep() <= lastReloadStep && now - lastReloadEndTick <= CONFIRM_TICKS)) {
+			} else if (state.inEndStep() && reloading && reloadStep != GunState.END_STEP) {
+				// The server ran out of rounds to load before we expected: close up now.
+				cancelReload();
+				startStep(player, gun, now, GunState.END_STEP, ticks, roundsAtReloadStart);
+			} else if (!reloading && !(stepOrder(state.reloadStep()) <= stepOrder(lastReloadStep) && now - lastReloadEndTick <= CONFIRM_TICKS)) {
 				// The server started a reload (or a further round) that we didn't predict: follow it.
-				startStep(player, gun, now, state.reloadStep(), (int) Math.max(1L, state.reloadEnd() - state.reloadStart()),
-					state.rounds() - state.reloadStep());
+				startStep(player, gun, now, state.reloadStep(), ticks, state.inEndStep() ? state.rounds() : state.rounds() - state.reloadStep());
 			}
 		}
 		if (server.reloading() && !state.reloading() && reloading && !awaitingReloadConfirm) {
@@ -176,7 +195,39 @@ public final class LocalGun {
 				cancelReload();
 			}
 		}
+		if (!cycling && now - lastActionTick > CONFIRM_TICKS) {
+			// Our last shot, bolt work or reload has had time to land: show the server's chamber.
+			spent = state.spent() && gun.manualAction();
+		}
 		server = state;
+	}
+
+	/** Orders reload steps as they happen: the first, each further round, then the end step. */
+	private static int stepOrder(int step) {
+		return step == GunState.END_STEP ? Integer.MAX_VALUE : step;
+	}
+
+	private static void advanceCycle(LocalPlayer player, GunDefinition gun, long now) {
+		if (!cycling) {
+			return;
+		}
+		long elapsed = now - cycleStartTick;
+		if (elapsed >= 1) {
+			GunEffects.playCues(player, gun.action().sounds(), elapsed);
+		}
+		if (elapsed >= cycleTicks) {
+			cycling = false;
+			spent = false;
+			lastActionTick = now;
+		}
+	}
+
+	private static void startCycle(LocalPlayer player, GunDefinition gun, long now) {
+		cycling = true;
+		cycleStartTick = now;
+		cycleTicks = Math.max(1, gun.action().ticks());
+		lastActionTick = now;
+		GunEffects.playCues(player, gun.action().sounds(), 0);
 	}
 
 	private static void advanceReload(LocalPlayer player, GunDefinition gun, long now) {
@@ -185,7 +236,7 @@ public final class LocalGun {
 		}
 		long elapsed = now - reloadStartTick;
 		if (elapsed >= 1) {
-			GunEffects.playCues(player, reloadStep == 0 ? gun.reload().sounds() : gun.reload().roundSounds(), elapsed);
+			GunEffects.playCues(player, gun.reload().soundsFor(reloadStep), elapsed);
 		}
 		if (elapsed < reloadTicks) {
 			return;
@@ -193,24 +244,30 @@ public final class LocalGun {
 		reloading = false;
 		lastReloadEndTick = now;
 		lastReloadStep = reloadStep;
+		if (reloadStep == GunState.END_STEP) {
+			return;
+		}
 		if (gun.reload().mode() == GunDefinition.ReloadMode.PER_ROUND) {
 			int loaded = roundsAtReloadStart + reloadStep + 1;
 			if (loaded < gun.capacity()) {
 				startStep(player, gun, now, reloadStep + 1, gun.reload().roundTicks(), roundsAtReloadStart);
+			} else if (gun.reloadEndsWithStep()) {
+				startStep(player, gun, now, GunState.END_STEP, gun.reload().endTicks(), roundsAtReloadStart);
 			}
 		} else {
 			assumeFullUntil = now + CONFIRM_TICKS;
 		}
 	}
 
+	/** Starts a reload step. A step cut short just before keeps fading out, into this one. */
 	private static void startStep(LocalPlayer player, GunDefinition gun, long now, int step, int ticks, int roundsAtStart) {
 		reloading = true;
 		reloadStartTick = now;
 		reloadTicks = Math.max(1, ticks);
 		reloadStep = step;
 		roundsAtReloadStart = roundsAtStart;
-		cancelTime = Double.NEGATIVE_INFINITY;
-		GunEffects.playCues(player, step == 0 ? gun.reload().sounds() : gun.reload().roundSounds(), 0);
+		lastActionTick = now;
+		GunEffects.playCues(player, gun.reload().soundsFor(step), 0);
 	}
 
 	private static void cancelReload() {
@@ -232,6 +289,16 @@ public final class LocalGun {
 		return reloading;
 	}
 
+	/** Whether the player is working the gun's manual action. */
+	public static boolean isCycling() {
+		return cycling;
+	}
+
+	/** Whether the gun's manual action holds a spent case, so the next click works it. */
+	public static boolean isSpent() {
+		return spent;
+	}
+
 	/** Whether the player is aiming down the sights of their main-hand gun (reloading lowers them). */
 	public static boolean isAiming(LocalPlayer player) {
 		return gunKey != null && !reloading && player.isUsingItem() && player.getUsedItemHand() == InteractionHand.MAIN_HAND
@@ -244,20 +311,36 @@ public final class LocalGun {
 	}
 
 	/**
-	 * Pulls the trigger: fires (or clicks, when empty) if the fire rate allows, predicting the
-	 * result. The request goes to the server either way.
+	 * Clicks: fires (or clicks, when empty) if the fire rate allows, works a manual action that
+	 * holds a spent case, or closes up a round-by-round reload that has an end step, predicting the
+	 * result. The request goes to the server, saying which of these it is.
 	 */
 	public static GunLogic.FireResult tryFire(LocalPlayer player, ItemStack stack, GunDefinition gun) {
 		long now = ClientClock.ticks();
 		if (now - lastFireRequestTick < gun.fireInterval()) {
 			return GunLogic.FireResult.COOLDOWN;
 		}
+		if (cycling) {
+			return GunLogic.FireResult.CYCLING;
+		}
 		boolean magazine = gun.reload().mode() == GunDefinition.ReloadMode.MAGAZINE;
-		if (reloading && magazine) {
+		if (reloading && (magazine || reloadStep == GunState.END_STEP)) {
 			return GunLogic.FireResult.RELOADING;
 		}
 		lastFireRequestTick = now;
-		TffClientPlatform.INSTANCE.sendToServer(new FireGunPayload(player.getYRot(), player.getXRot()));
+		if (reloading && gun.reloadEndsWithStep()) {
+			// Skip the rounds still to load and close up.
+			send(player, GunLogic.Click.CLOSE);
+			cancelReload();
+			startStep(player, gun, now, GunState.END_STEP, gun.reload().endTicks(), roundsAtReloadStart);
+			return GunLogic.FireResult.CLOSING;
+		}
+		if (spent && gun.manualAction()) {
+			send(player, GunLogic.Click.CYCLE);
+			startCycle(player, gun, now);
+			return GunLogic.FireResult.CYCLED;
+		}
+		send(player, GunLogic.Click.FIRE);
 		if (rounds(gun) <= 0) {
 			lastDryTime = ClientClock.now();
 			GunEffects.dryFire(player, gun);
@@ -275,6 +358,10 @@ public final class LocalGun {
 		lastShotTime = ClientClock.now();
 		lastShotAimed = aiming;
 		shotNumber++;
+		if (gun.manualAction()) {
+			spent = true;
+			lastActionTick = now;
+		}
 		GunEffects.fire(player, gun, aiming);
 		float factor = GunStats.recoilFactor(gun, stack, player.registryAccess(), aiming);
 		float yaw = gun.recoil().yaw() * factor * (player.getRandom().nextFloat() * 2f - 1f);
@@ -282,19 +369,25 @@ public final class LocalGun {
 		return GunLogic.FireResult.FIRED;
 	}
 
+	private static void send(LocalPlayer player, GunLogic.Click click) {
+		TffClientPlatform.INSTANCE.sendToServer(new FireGunPayload(player.getYRot(), player.getXRot(), click));
+	}
+
 	/** Starts a reload if one could start, predicting it, and asks the server. */
 	public static boolean tryReload(LocalPlayer player, ItemStack stack, GunDefinition gun) {
-		if (reloading || awaitingReloadConfirm) {
+		if (reloading || awaitingReloadConfirm || cycling) {
 			return false;
 		}
 		int rounds = rounds(gun);
-		GunState predicted = server.withoutReload().withRounds(rounds, server.ammo()).withCapacity(gun.capacity());
+		GunState predicted = server.withoutReload().withoutCycle().withRounds(rounds, server.ammo()).withCapacity(gun.capacity());
 		if (GunLogic.checkReload(player, gun, predicted, player.registryAccess()) != GunLogic.ReloadResult.STARTED) {
 			return false;
 		}
 		long now = ClientClock.ticks();
 		awaitingReloadConfirm = true;
 		reloadRequestTick = now;
+		// Opening the action to load throws out a spent case.
+		spent = false;
 		startStep(player, gun, now, 0, gun.reload().ticks(), rounds);
 		TffClientPlatform.INSTANCE.sendToServer(ReloadGunPayload.INSTANCE);
 		return true;
@@ -305,7 +398,7 @@ public final class LocalGun {
 		float dt = Double.isNaN(lastFrame) ? 0f : (float) Math.clamp(now - lastFrame, 0.0, 0.25);
 		lastFrame = now;
 		boolean aiming = isAiming(player);
-		boolean sprinting = player.isSprinting() && !aiming && !reloading;
+		boolean sprinting = player.isSprinting() && !aiming && !reloading && !cycling;
 		boolean empty = rounds(gun) <= 0 && !reloading;
 		aimRamp = approach(aimRamp, aiming ? 1f : 0f, dt / AIM_SECONDS);
 		sprintRamp = approach(sprintRamp, sprinting ? 1f : 0f, dt / SPRINT_SECONDS);
@@ -324,15 +417,23 @@ public final class LocalGun {
 		if (lastDryTime > Double.NEGATIVE_INFINITY) {
 			view.dryAge = (float) Math.max(0.0, now - lastDryTime);
 		}
+		// A step cut short fades out over CANCEL_FADE_SECONDS, and the step after it (if any) fades in.
+		float fade = now - cancelTime < CANCEL_FADE_SECONDS ? (float) (now - cancelTime) / CANCEL_FADE_SECONDS : 1f;
 		if (reloading) {
 			float elapsed = (float) (now * 20.0 - reloadStartTick);
 			view.reloadProgress = Mth.clamp(elapsed / reloadTicks, 0f, 1f);
-			view.reloadWeight = 1f;
+			view.reloadWeight = fade;
 			view.reloadStep = reloadStep;
-		} else if (now - cancelTime < CANCEL_FADE_SECONDS) {
-			view.reloadProgress = cancelProgress;
-			view.reloadWeight = 1f - (float) (now - cancelTime) / CANCEL_FADE_SECONDS;
-			view.reloadStep = cancelStep;
+		}
+		if (fade < 1f) {
+			view.fadingReloadProgress = cancelProgress;
+			view.fadingReloadWeight = 1f - fade;
+			view.fadingReloadStep = cancelStep;
+		}
+		if (cycling) {
+			float elapsed = (float) (now * 20.0 - cycleStartTick);
+			view.cycleProgress = Mth.clamp(elapsed / cycleTicks, 0f, 1f);
+			view.cycleWeight = 1f;
 		}
 		return view;
 	}

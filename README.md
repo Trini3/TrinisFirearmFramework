@@ -33,16 +33,20 @@ The jar lands in `fabric/build/libs/`. The in-game check with screenshots is
    TffApi.registerGun(Identifier.fromNamespaceAndPath("mymod", "rifle"));
    TffApi.registerItem(Identifier.fromNamespaceAndPath("mymod", "rifle_round"), p -> p);
    ```
-2. Data (`data/mymod/tff/`): `gun/rifle.json` (capacity, fire rate, reload timing and sound cues, spread,
-   recoil, aim zoom, sounds, muzzle smoke, accepted attachments), `ammo/<name>.json` (item, pellets or a fixed
+2. Data (`data/mymod/tff/`): `gun/rifle.json` (capacity, fire rate, a manual action such as a bolt, reload
+   timing and sound cues, spread, recoil, aim zoom, sounds, muzzle smoke, accepted attachments), `ammo/<name>.json` (item, pellets or a fixed
    pellet pattern, damage and falloff, speed, gravity, drag, behaviour) and optionally `attachment/<name>.json` (scopes).
 3. Assets: the gun's parts as normal item models, an `assets/mymod/items/rifle.json` of type `tff:gun`
    listing them, and an animation file `assets/mymod/tff/animations/rifle.json` (bones, hold pose, aim,
-   fire kick, reload). See [docs/GUNS.md](docs/GUNS.md).
+   fire kick, bolt work, reload). See [docs/GUNS.md](docs/GUNS.md).
 
-The test shotgun (`io.github.trini3.tff.testgun`, `assets/shotgun`, `data/shotgun`) is a complete example.
+The test guns in `io.github.trini3.tff.testgun` are complete examples: a single-shot shotgun
+(`assets/shotgun`, `data/shotgun`) and a bolt-action Mosin-Nagant with 7.62x54R rounds
+(`assets/mosin`, `data/mosin`).
 
 Controls: left click fires, right click aims down sights, R reloads (rebindable under Controls > Firearms).
+With a bolt action, the click after each shot works the bolt, and a click while loading closes it on the
+rounds already in.
 Scopes are fitted at the Attachment Bench; the test shotgun's scope is a spyglass.
 
 ## Config
