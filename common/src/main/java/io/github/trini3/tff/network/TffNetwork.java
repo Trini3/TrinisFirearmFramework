@@ -14,5 +14,6 @@ public final class TffNetwork {
 			}
 		});
 		TffPlatform.INSTANCE.registerServerbound(ReloadGunPayload.TYPE, ReloadGunPayload.CODEC, (payload, player) -> GunLogic.startReload(player));
+		TffPlatform.INSTANCE.registerServerbound(SelectAmmoPayload.TYPE, SelectAmmoPayload.CODEC, (payload, player) -> GunLogic.selectAmmo(player, payload.ammo()));
 	}
 }

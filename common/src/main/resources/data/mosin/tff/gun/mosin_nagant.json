@@ -1,6 +1,7 @@
 {
   "ammo": [
-    "mosin:762x54r"
+    "mosin:762x54r",
+    "mosin:762x54r_tracer"
   ],
   "capacity": 5,
   "fire_mode": "semi",

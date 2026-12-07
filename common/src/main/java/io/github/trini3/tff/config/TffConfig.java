@@ -17,24 +17,31 @@ import java.nio.file.Path;
 import java.util.Optional;
 
 /**
- * Server settings, read from {@code config/tff.json}. The file is written with the defaults the
- * first time, and read again whenever a world or server starts, so edits apply without
- * restarting the game. Fields left out keep their defaults and are added back to the file.
+ * Settings, read from {@code config/tff.json}. The file is written with the defaults the first
+ * time, and read again whenever a world or server starts (and on a client joining a server), so
+ * edits apply without restarting the game. Fields left out keep their defaults and are added back
+ * to the file. Most settings are the server's; {@code tracer_lights} is each player's own, read
+ * from their game's file.
  *
  * @param headshotMultiplier damage multiplier for a bullet that hits a head (1 = no bonus)
  * @param headshotSparks     whether a headshot throws a few critical-hit sparks
+ * @param tracerLights       client: whether tracers light up their surroundings (needs
+ *                           LambDynamicLights). Off still draws the glowing tracer, only without
+ *                           the moving light, which can cost frames
  */
-public record TffConfig(float headshotMultiplier, boolean headshotSparks) {
+public record TffConfig(float headshotMultiplier, boolean headshotSparks, boolean tracerLights) {
 	public static final String FILE_NAME = "tff.json";
-	public static final TffConfig DEFAULT = new TffConfig(1.5f, false);
+	public static final TffConfig DEFAULT = new TffConfig(1.5f, false, true);
 
 	// Optional fields with a plain default would leave defaults out of the file, so wrap them in Optional.
 	public static final Codec<TffConfig> CODEC = RecordCodecBuilder.create(i -> i.group(
 		Codec.floatRange(0f, 100f).optionalFieldOf("headshot_multiplier").forGetter(c -> Optional.of(c.headshotMultiplier())),
-		Codec.BOOL.optionalFieldOf("headshot_sparks").forGetter(c -> Optional.of(c.headshotSparks()))
-	).apply(i, (multiplier, sparks) -> new TffConfig(
+		Codec.BOOL.optionalFieldOf("headshot_sparks").forGetter(c -> Optional.of(c.headshotSparks())),
+		Codec.BOOL.optionalFieldOf("tracer_lights").forGetter(c -> Optional.of(c.tracerLights()))
+	).apply(i, (multiplier, sparks, tracerLights) -> new TffConfig(
 		multiplier.orElse(DEFAULT.headshotMultiplier()),
-		sparks.orElse(DEFAULT.headshotSparks()))));
+		sparks.orElse(DEFAULT.headshotSparks()),
+		tracerLights.orElse(DEFAULT.tracerLights()))));
 
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 	private static volatile TffConfig current = DEFAULT;
@@ -47,7 +54,8 @@ public record TffConfig(float headshotMultiplier, boolean headshotSparks) {
 	/** Reads {@code tff.json} from the loader's config folder. */
 	public static void load() {
 		current = load(TffPlatform.INSTANCE.configDir().resolve(FILE_NAME));
-		Tff.LOGGER.info("Headshot multiplier {}, sparks {}", current.headshotMultiplier(), current.headshotSparks() ? "on" : "off");
+		Tff.LOGGER.info("Headshot multiplier {}, sparks {}, tracer lights {}", current.headshotMultiplier(), current.headshotSparks() ? "on" : "off",
+			current.tracerLights() ? "on" : "off");
 	}
 
 	/**

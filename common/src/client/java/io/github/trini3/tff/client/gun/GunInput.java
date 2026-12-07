@@ -14,20 +14,24 @@ import net.minecraft.world.item.ItemStack;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Gun controls: left click fires (held for automatic guns), the reload key (R) reloads, right click
- * aims (vanilla item use). Runs at the start of vanilla's keybind handling, so attack clicks are
- * taken here before vanilla turns them into block breaking or melee, and also while aiming, when
- * vanilla would throw them away.
+ * Gun controls: left click fires (held for automatic guns), the reload key (R) reloads, the
+ * switch-ammo key (N) picks which of the gun's ammo types reloads load, right click aims (vanilla
+ * item use). Runs at the start of vanilla's keybind handling, so attack clicks are taken here
+ * before vanilla turns them into block breaking or melee, and also while aiming, when vanilla would
+ * throw them away.
  */
 public final class GunInput {
 	public static final KeyMapping.Category CATEGORY = KeyMapping.Category.register(Tff.id("firearms"));
 	public static KeyMapping reloadKey;
+	public static KeyMapping switchAmmoKey;
 
 	private GunInput() {}
 
 	public static void init() {
 		reloadKey = TffClientPlatform.INSTANCE.registerKeyMapping(
 			new KeyMapping("key.tff.reload", InputConstants.Type.KEYBOARD, InputConstants.KEY_R, CATEGORY));
+		switchAmmoKey = TffClientPlatform.INSTANCE.registerKeyMapping(
+			new KeyMapping("key.tff.switch_ammo", InputConstants.Type.KEYBOARD, InputConstants.KEY_N, CATEGORY));
 	}
 
 	public static boolean holdsGun(@Nullable LocalPlayer player) {
@@ -46,6 +50,9 @@ public final class GunInput {
 			return;
 		}
 		GunDefinition gun = maybeGun.get();
+		while (switchAmmoKey.consumeClick()) {
+			LocalGun.switchAmmo(player, stack, gun);
+		}
 		while (reloadKey.consumeClick()) {
 			LocalGun.tryReload(player, stack, gun);
 		}

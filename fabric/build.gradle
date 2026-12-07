@@ -29,6 +29,14 @@ sourceSets {
 		java.srcDir common.file('src/client/java')
 		resources.srcDir common.file('src/client/resources')
 	}
+	// common's LambDynamicLights API stand-ins: compiled against, never put in the jar.
+	lambdynlights {
+		java.srcDir common.file('src/lambdynlights/java')
+		compileClasspath += sourceSets.main.compileClasspath
+	}
+	client {
+		compileClasspath += sourceSets.lambdynlights.output
+	}
 }
 
 fabricApi {

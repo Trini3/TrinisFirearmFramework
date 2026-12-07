@@ -6,6 +6,7 @@ import io.github.trini3.tff.client.model.GunModelProperties;
 import io.github.trini3.tff.client.platform.TffClientPlatform;
 import io.github.trini3.tff.client.render.GunAnimations;
 import io.github.trini3.tff.client.render.GunItemModel;
+import io.github.trini3.tff.client.render.TracerRenderer;
 import io.github.trini3.tff.registry.TffEntities;
 import io.github.trini3.tff.registry.TffMenus;
 import net.minecraft.client.renderer.entity.NoopRenderer;
@@ -19,8 +20,10 @@ public final class TffClient {
 		GunModelProperties.init();
 		TffClientPlatform.INSTANCE.registerItemModel(GunItemModel.ID, GunItemModel.Unbaked.MAP_CODEC);
 		TffClientPlatform.INSTANCE.registerAssetReloadListener(GunAnimations.ID, GunAnimations.INSTANCE);
-		// Bullets travel several blocks per tick, so they are not drawn; impacts and smoke are particles.
+		// Plain bullets travel several blocks per tick, so they are not drawn; impacts and smoke are
+		// particles. Tracers are drawn as glowing streaks.
 		TffClientPlatform.INSTANCE.registerEntityRenderer(TffEntities.BULLET.get(), NoopRenderer::new);
+		TffClientPlatform.INSTANCE.registerEntityRenderer(TffEntities.TRACER.get(), TracerRenderer::new);
 		TffClientPlatform.INSTANCE.registerMenuScreen(TffMenus.ATTACHMENT_BENCH.get(), AttachmentBenchScreen::new);
 	}
 }

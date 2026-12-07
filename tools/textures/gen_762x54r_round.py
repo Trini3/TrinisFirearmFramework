@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Draws the 7.62x54R round's inventory icon (mosin:item/762x54r_round), a 16x16 sprite.
+"""Draws the 7.62x54R rounds' inventory icons, 16x16 sprites: the ball round
+(mosin:item/762x54r_round) and the tracer round (mosin:item/762x54r_tracer_round), whose bullet
+tip is painted green like the Soviet T-46 tracer's.
 
 The round lies on the diagonal like vanilla's arrow: rim at the bottom left, bullet at the top
 right. It is drawn from a little shape description (distance along and across the diagonal) and
@@ -12,10 +14,12 @@ import pathlib
 
 from PIL import Image
 
-OUT = pathlib.Path(__file__).resolve().parents[2] / "common/src/main/resources/assets/mosin/textures/item/762x54r_round.png"
+TEXTURES = pathlib.Path(__file__).resolve().parents[2] / "common/src/main/resources/assets/mosin/textures/item"
 
 BRASS = [(122, 82, 26), (176, 128, 44), (212, 162, 66), (238, 204, 120)]  # dark to light
 COPPER = [(112, 54, 30), (160, 84, 46), (196, 112, 64), (226, 152, 102)]
+TIP_GREEN = [(28, 72, 30), (44, 104, 44), (62, 136, 58), (98, 172, 88)]  # the tracer's painted tip
+TIP_START = 12.5  # where the paint starts along the round, in pixels
 OUTLINE = (58, 38, 14)
 
 # (start, end, half width at start, half width at end, palette) along the round, in pixels.
@@ -28,7 +32,7 @@ SHAPE = [
 ]
 
 
-def main():
+def draw(tip=None):
     img = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
     start = (1.9, 14.1)  # rim end, in image pixels (y down)
     along = (1 / math.sqrt(2), -1 / math.sqrt(2))
@@ -45,6 +49,8 @@ def main():
                     if abs(v) <= w:
                         # Light from the top left: negative v is the upper side.
                         t = (-v / max(w, 0.01) + 1) / 2
+                        if tip is not None and palette is COPPER and u >= TIP_START:
+                            palette = tip
                         shade = palette[min(3, int(t * 3.999))]
                         if palette is BRASS and u < 1.1:
                             shade = palette[max(0, min(3, int(t * 3.999)) - 1)]
@@ -58,9 +64,15 @@ def main():
             n = (x + dx, y + dy)
             if 0 <= n[0] < 16 and 0 <= n[1] < 16 and n not in filled:
                 img.putpixel(n, OUTLINE + (255,))
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    img.save(OUT)
-    print(OUT)
+    return img
+
+
+def main():
+    TEXTURES.mkdir(parents=True, exist_ok=True)
+    for name, tip in (("762x54r_round", None), ("762x54r_tracer_round", TIP_GREEN)):
+        out = TEXTURES / f"{name}.png"
+        draw(tip).save(out)
+        print(out)
 
 
 if __name__ == "__main__":

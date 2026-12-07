@@ -32,6 +32,7 @@ import net.minecraft.world.phys.Vec2;
  * @param drag         speed multiplier applied every tick (1 = none)
  * @param lifetime     ticks before the projectile disappears
  * @param pierce       extra entities the projectile can pass through
+ * @param tracer       makes the rounds tracers: they glow in flight (see {@link Tracer})
  */
 public record AmmoDefinition(
 	Holder<Item> item,
@@ -46,7 +47,8 @@ public record AmmoDefinition(
 	float gravity,
 	float drag,
 	int lifetime,
-	int pierce
+	int pierce,
+	Optional<Tracer> tracer
 ) {
 	public static final Identifier DEFAULT_BEHAVIOR = Tff.id("bullet");
 	public static final int MAX_PELLETS = 64;
@@ -64,10 +66,11 @@ public record AmmoDefinition(
 		Codec.FLOAT.optionalFieldOf("gravity", 0.01f).forGetter(AmmoDefinition::gravity),
 		Codec.floatRange(0f, 1f).optionalFieldOf("drag", 0.99f).forGetter(AmmoDefinition::drag),
 		ExtraCodecs.POSITIVE_INT.optionalFieldOf("lifetime", 60).forGetter(AmmoDefinition::lifetime),
-		ExtraCodecs.NON_NEGATIVE_INT.optionalFieldOf("pierce", 0).forGetter(AmmoDefinition::pierce)
-	).apply(i, (item, behavior, pellets, pattern, damage, minDamage, start, end, speed, gravity, drag, lifetime, pierce) ->
+		ExtraCodecs.NON_NEGATIVE_INT.optionalFieldOf("pierce", 0).forGetter(AmmoDefinition::pierce),
+		Tracer.CODEC.optionalFieldOf("tracer").forGetter(AmmoDefinition::tracer)
+	).apply(i, (item, behavior, pellets, pattern, damage, minDamage, start, end, speed, gravity, drag, lifetime, pierce, tracer) ->
 		new AmmoDefinition(item, behavior, pellets.orElse(pattern.isEmpty() ? 1 : pattern.size()), pattern, damage, minDamage.orElse(damage),
-			start, Math.max(start, end), speed, gravity, drag, lifetime, pierce))
+			start, Math.max(start, end), speed, gravity, drag, lifetime, pierce, tracer))
 	).validate(AmmoDefinition::validate);
 
 	private static DataResult<AmmoDefinition> validate(AmmoDefinition ammo) {
@@ -83,5 +86,36 @@ public record AmmoDefinition(
 
 	public boolean matches(ItemStack stack) {
 		return stack.is(this.item);
+	}
+
+	/**
+	 * A tracer round: a compound in the bullet's base burns brightly in flight, so the path shows as
+	 * a glowing streak. Drawn with a vanilla render type that shader packs treat as glowing, and
+	 * with LambDynamicLights installed it also lights up what it passes (unless the client turns
+	 * {@code tracer_lights} off in {@code config/tff.json}).
+	 *
+	 * @param color     colour of the glow; the core burns closer to white
+	 * @param length    longest streak in blocks (shorter right after leaving the muzzle)
+	 * @param size      scales the streak's width and the glow at its head
+	 * @param light     light level (0 to 15) the tracer casts on its surroundings, 0 for none
+	 * @param burnTicks ticks the tracer burns before it goes out, 0 to burn for the whole flight
+	 */
+	public record Tracer(int color, float length, float size, int light, int burnTicks) {
+		/** Red-orange, like most real tracers (strontium salts burning). */
+		public static final int DEFAULT_COLOR = 0xFFFF4A1C;
+		public static final Tracer DEFAULT = new Tracer(DEFAULT_COLOR, 10f, 1f, 9, 0);
+
+		public static final Codec<Tracer> CODEC = RecordCodecBuilder.create(i -> i.group(
+			ExtraCodecs.STRING_RGB_COLOR.optionalFieldOf("color", DEFAULT.color()).forGetter(Tracer::color),
+			Codec.floatRange(0.5f, 64f).optionalFieldOf("length", DEFAULT.length()).forGetter(Tracer::length),
+			Codec.floatRange(0.1f, 8f).optionalFieldOf("size", DEFAULT.size()).forGetter(Tracer::size),
+			Codec.intRange(0, 15).optionalFieldOf("light", DEFAULT.light()).forGetter(Tracer::light),
+			ExtraCodecs.NON_NEGATIVE_INT.optionalFieldOf("burn_ticks", DEFAULT.burnTicks()).forGetter(Tracer::burnTicks)
+		).apply(i, Tracer::new));
+
+		/** Whether the tracer still burns {@code age} ticks after it was fired. */
+		public boolean burning(float age) {
+			return this.burnTicks <= 0 || age < this.burnTicks;
+		}
 	}
 }

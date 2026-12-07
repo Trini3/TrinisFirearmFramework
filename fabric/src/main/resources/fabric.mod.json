@@ -18,6 +18,9 @@
 		],
 		"client": [
 			"io.github.trini3.tff.fabric.client.TffFabricClient"
+		],
+		"lambdynlights:initializer": [
+			"io.github.trini3.tff.client.compat.TffDynamicLights"
 		]
 	},
 	"depends": {
@@ -25,6 +28,9 @@
 		"minecraft": "~${minecraft_version}",
 		"java": ">=25",
 		"fabric-api": "*"
+	},
+	"suggests": {
+		"lambdynlights": ">=4.13.0"
 	},
 	"mixins": [
 		{

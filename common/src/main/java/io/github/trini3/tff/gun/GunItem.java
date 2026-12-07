@@ -1,12 +1,17 @@
 package io.github.trini3.tff.gun;
 
+import io.github.trini3.tff.data.AmmoDefinition;
 import io.github.trini3.tff.data.GunDefinition;
 import io.github.trini3.tff.data.GunState;
 import io.github.trini3.tff.registry.TffComponents;
 import io.github.trini3.tff.registry.TffRegistries;
+import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
@@ -19,6 +24,8 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemUseAnimation;
+import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.item.component.TooltipDisplay;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jspecify.annotations.Nullable;
@@ -92,6 +99,38 @@ public class GunItem extends Item {
 		if (owner instanceof Player player) {
 			GunLogic.inventoryTick(player, stack, level, slot == EquipmentSlot.MAINHAND);
 		}
+	}
+
+	/** The name shown for an ammo type: its item's name. */
+	public static Component ammoName(AmmoDefinition ammo) {
+		return new ItemStack(ammo.item()).getHoverName();
+	}
+
+	private static Component ammoName(HolderLookup.Provider registries, ResourceKey<AmmoDefinition> key) {
+		return TffRegistries.ammo(registries, key).map(GunItem::ammoName).orElseGet(() -> Component.literal(key.identifier().toString()));
+	}
+
+	/**
+	 * Lists the loaded rounds in the order they fire, and the ammo type the player picked for
+	 * reloads. (Deprecated in favour of tooltip components, but still called for every item, and
+	 * a component tooltip needs loader hooks.)
+	 */
+	@Override
+	@SuppressWarnings("deprecation")
+	public void appendHoverText(ItemStack stack, Item.TooltipContext context, TooltipDisplay display, Consumer<Component> builder, TooltipFlag flag) {
+		HolderLookup.Provider registries = context.registries();
+		if (registries == null) {
+			return;
+		}
+		GunState state = state(stack);
+		List<GunState.Rounds> loaded = state.loaded();
+		for (int i = loaded.size() - 1; i >= 0; i--) {
+			GunState.Rounds run = loaded.get(i);
+			String key = i == loaded.size() - 1 ? "tooltip.tff.rounds_next" : "tooltip.tff.rounds_then";
+			builder.accept(Component.translatable(key, run.count(), ammoName(registries, run.ammo())).withStyle(ChatFormatting.GRAY));
+		}
+		definition(stack, registries).flatMap(gun -> GunLogic.selectedAmmo(gun, state)).ifPresent(ammo ->
+			builder.accept(Component.translatable("tooltip.tff.selected_ammo", ammoName(registries, ammo)).withStyle(ChatFormatting.DARK_GRAY)));
 	}
 
 	@Override

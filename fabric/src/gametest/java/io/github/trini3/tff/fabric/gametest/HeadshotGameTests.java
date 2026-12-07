@@ -80,7 +80,7 @@ public final class HeadshotGameTests {
 		AmmoDefinition buckshot = TffRegistries.ammo(helper.getLevel().registryAccess(), BUCKSHOT)
 			.orElseThrow(() -> helper.assertionException("buckshot missing"));
 		BulletEntity bullet = new BulletEntity(TffEntities.BULLET.get(), helper.getLevel());
-		bullet.configure(buckshot, ProjectileBehavior.BULLET, 1f, at);
+		bullet.configure(BUCKSHOT, buckshot, ProjectileBehavior.BULLET, 1f, at);
 		bullet.setPos(at);
 		return bullet;
 	}

@@ -11,11 +11,13 @@ public final class TffTestContent implements ModInitializer {
 	public static Supplier<GunItem> TEST_GUN;
 	public static Supplier<GunItem> TEST_TUBE;
 	public static Supplier<GunItem> TEST_BOLT;
+	public static Supplier<GunItem> TEST_MIXED;
 
 	@Override
 	public void onInitialize() {
 		TEST_GUN = TffApi.registerGun(Identifier.fromNamespaceAndPath("tff_test", "test_gun"));
 		TEST_TUBE = TffApi.registerGun(Identifier.fromNamespaceAndPath("tff_test", "test_tube"));
 		TEST_BOLT = TffApi.registerGun(Identifier.fromNamespaceAndPath("tff_test", "test_bolt"));
+		TEST_MIXED = TffApi.registerGun(Identifier.fromNamespaceAndPath("tff_test", "test_mixed"));
 	}
 }

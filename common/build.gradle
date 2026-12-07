@@ -9,6 +9,16 @@ loom {
 	splitEnvironmentSourceSets()
 }
 
+sourceSets {
+	// Compile-time stand-ins for LambDynamicLights' API (see src/lambdynlights/README.md). Never packaged.
+	lambdynlights {
+		compileClasspath += sourceSets.main.compileClasspath
+	}
+	client {
+		compileClasspath += sourceSets.lambdynlights.output
+	}
+}
+
 dependencies {
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	// Only for the Mixin / MixinExtras annotations; nothing in common may import net.fabricmc.

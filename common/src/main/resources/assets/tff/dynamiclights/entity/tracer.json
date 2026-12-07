@@ -1,0 +1,9 @@
+{
+  "match": {
+    "type": "tff:tracer"
+  },
+  "luminance": {
+    "type": "tff:tracer"
+  },
+  "silence_error": true
+}

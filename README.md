@@ -33,20 +33,22 @@ The jar lands in `fabric/build/libs/`. The in-game check with screenshots is
    TffApi.registerGun(Identifier.fromNamespaceAndPath("mymod", "rifle"));
    TffApi.registerItem(Identifier.fromNamespaceAndPath("mymod", "rifle_round"), p -> p);
    ```
-2. Data (`data/mymod/tff/`): `gun/rifle.json` (capacity, fire rate, a manual action such as a bolt, reload
+2. Data (`data/mymod/tff/`): `gun/rifle.json` (the ammo types it takes, capacity, fire rate, a manual action such as a bolt, reload
    timing and sound cues, spread, recoil, aim zoom, sounds, muzzle smoke, accepted attachments), `ammo/<name>.json` (item, pellets or a fixed
-   pellet pattern, damage and falloff, speed, gravity, drag, behaviour) and optionally `attachment/<name>.json` (scopes).
+   pellet pattern, damage and falloff, speed, gravity, drag, behaviour, tracer glow) and optionally `attachment/<name>.json` (scopes).
 3. Assets: the gun's parts as normal item models, an `assets/mymod/items/rifle.json` of type `tff:gun`
    listing them, and an animation file `assets/mymod/tff/animations/rifle.json` (bones, hold pose, aim,
    fire kick, bolt work, reload). See [docs/GUNS.md](docs/GUNS.md).
 
 The test guns in `io.github.trini3.tff.testgun` are complete examples: a single-shot shotgun
-(`assets/shotgun`, `data/shotgun`) and a bolt-action Mosin-Nagant with 7.62x54R rounds
-(`assets/mosin`, `data/mosin`).
+(`assets/shotgun`, `data/shotgun`) and a bolt-action Mosin-Nagant that takes 7.62x54R ball and
+tracer rounds (`assets/mosin`, `data/mosin`). Tracer rounds are crafted from four ball rounds and a
+glowstone dust.
 
-Controls: left click fires, right click aims down sights, R reloads (rebindable under Controls > Firearms).
-With a bolt action, the click after each shot works the bolt, and a click while loading closes it on the
-rounds already in.
+Controls: left click fires, right click aims down sights, R reloads and N switches the ammo type the next
+reload loads (all rebindable under Controls > Firearms). With a bolt action, the click after each shot
+works the bolt, and a click while loading closes it on the rounds already in. Rounds go in on top of
+the ones already loaded and the last one in fires first; the gun's tooltip lists them.
 Scopes are fitted at the Attachment Bench; the test shotgun's scope is a spyglass.
 
 ## Config
@@ -57,9 +59,11 @@ Scopes are fitted at the Attachment Bench; the test shotgun's scope is a spyglas
 |---|---|---|
 | `headshot_multiplier` | 1.5 | Damage multiplier for a bullet that hits a head (0 to 100; 1 turns headshots off) |
 | `headshot_sparks` | false | Whether a headshot throws a few critical-hit sparks from where it hit |
+| `tracer_lights` | true | Whether tracers light up what they pass (needs [LambDynamicLights](https://modrinth.com/mod/lambdynamiclights)). Off keeps the glowing streak and only drops the moving light, which can cost frames |
 
-It is read again whenever a world or server starts, so edits apply without restarting the game.
-It is a server setting: in multiplayer, the server's file counts. Where each mob's head is comes
-from data files, see [docs/GUNS.md](docs/GUNS.md#headshots).
+It is read again whenever a world or server starts, and when joining a server, so edits apply
+without restarting the game. The headshot settings are the server's: in multiplayer, the server's
+file counts. `tracer_lights` is each player's own. Where each mob's head is comes from data files, see
+[docs/GUNS.md](docs/GUNS.md#headshots).
 
 See [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) for pitfalls and design decisions.

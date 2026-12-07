@@ -44,7 +44,7 @@ and they are synced to clients, so the shooter's client predicts its own shots a
 
 | Field | Default | Meaning |
 |---|---|---|
-| `ammo` | required | Ammo ids the gun takes, in the order a reload prefers them |
+| `ammo` | required | Ammo ids the gun takes. A reload loads the type the shooter picked with the switch-ammo key, or else the first one in this list they have rounds of (see [More than one ammo type](#more-than-one-ammo-type)) |
 | `capacity` | required | Rounds when full (1 to 1024) |
 | `fire_mode` | `semi` | `semi`: one shot per click. `auto`: keeps firing while held |
 | `fire_interval` | 10 | Fewest ticks between shots |
@@ -117,6 +117,7 @@ client a little out of step never fires a round it showed as working the bolt.
 | `drag` | 0.99 | Share of its speed a projectile keeps each tick (1 = no drag) |
 | `lifetime` | 60 | Ticks before the projectile disappears |
 | `pierce` | 0 | Extra entities it passes through |
+| `tracer` | none | Makes the rounds tracers that glow in flight (see [Tracers](#tracers)) |
 
 Every pellet counts: bullet damage skips the hurt cooldown, so 9 pellets of 5 damage deal 45.
 Bullets hit exact hitboxes. Vanilla widens every target by up to 0.3 blocks for arrows that have
@@ -140,6 +141,60 @@ or right:
 A pattern's size is the pellet count, so leave `pellets` out (a value that disagrees is an error).
 To size one, work out where it lands: a point `a` degrees off the aim is `distance × tan(a)`
 blocks off at the target. A zombie is 0.6 blocks wide and 1.95 tall.
+
+### More than one ammo type
+
+A gun can take several ammo types, such as the Mosin-Nagant's ball and tracer rounds:
+
+```json
+"ammo": ["mosin:762x54r", "mosin:762x54r_tracer"]
+```
+
+- The switch-ammo key (N, under Controls > Firearms) picks the type the next reload loads: the next
+  one in the list that the player has rounds of, or any type when they have none (or in creative).
+  The choice is saved on the gun.
+- A reload loads the picked type, and when that runs out, the other types in the list's order.
+  Without a pick it starts at the top of the list.
+- Every round is tracked. A reload puts its rounds on top of the ones already loaded, and the top
+  round fires first, like a real magazine: two ball rounds topped up with three tracers fire the
+  three tracers first. Switching during a round-by-round reload changes the rounds still to come.
+- The gun's tooltip lists what is loaded, top first ("Next: 7.62x54R Tracer Round × 3", "Then:
+  7.62x54R Round × 2"), and the picked type.
+- There is no unloading yet: rounds already in stay until they are fired.
+
+### Tracers
+
+An ammo file with a `tracer` object makes tracer rounds: the bullet trails a glowing streak with a
+white-hot core and a bright burning head, the way a real tracer's burning base looks. The
+Mosin-Nagant's tracer round:
+
+```json
+"tracer": {"color": "#FF4A1C", "length": 16, "light": 9}
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `color` | `#FF4A1C` | Colour of the glow, as `#RRGGBB`; the core burns closer to white. Most real tracers burn red-orange (strontium); some armies use green (barium) or white |
+| `length` | 10 | Longest streak, in blocks (0.5 to 64). It is shorter for the first few blocks after the muzzle. About the round's `speed` (how far it flies in a tick) looks like what the eye sees of a real tracer |
+| `size` | 1 | Scales the streak's width and the glow at its head (0.1 to 8) |
+| `light` | 9 | Light level (0 to 15) the tracer casts on what it passes, with LambDynamicLights installed. 0 for none |
+| `burn_ticks` | 0 | Ticks the tracer burns before it goes out, fading over the last 3. 0 burns for the whole flight |
+
+- Give a tracer the same ballistics as the ball round it goes with, so it shows where those land.
+- Tracers are drawn with vanilla's `eyes` render type (what spider and enderman eyes use): full
+  bright and see-through. Shader packs run it through their glowing-eyes program, so tracers glow
+  and bloom there too, with no custom shaders or GL state. Widths never drop below a pixel or two,
+  so a distant tracer stays a bright line.
+- The streak starts at the gun's muzzle and closes onto the bullet's real path (which starts at the
+  eye, so shots hit the crosshair) over the first 12 blocks. When a tracer hits a block it stops
+  there, the streak runs into the hit point and a few sparks fly.
+- From the shooter's own view a tracer runs straight away from them, so after the first moment
+  only its burning head shows, like a real one.
+- Tracers are their own entity type, `tff:tracer`, which players see from up to 16 chunks away.
+  Clients fly them themselves with the ammo's gravity and drag.
+- The light needs [LambDynamicLights](https://modrinth.com/mod/lambdynamiclights) on the client.
+  Each player can turn it off with `tracer_lights` in `config/tff.json` if it costs frames; the
+  streak still glows. LambDynamicLights reads `assets/tff/dynamiclights/entity/tracer.json`.
 
 ### Attachment: `data/<ns>/tff/attachment/<name>.json`
 
@@ -366,8 +421,8 @@ practice that means:
   `common/src/main/resources`.
 - In game, F3+T reloads animation files along with the models, so keyframes can be tuned without
   restarting.
-- `./gradlew :fabric:runClientGameTest` plays the shotgun's and the Mosin-Nagant's in-game tests and
-  saves screenshots of every animation (see [KNOWN_ISSUES.md](KNOWN_ISSUES.md) for running it in the
+- `./gradlew :fabric:runClientGameTest` plays the shotgun's and the Mosin-Nagant's in-game tests, and
+  one for ammo types and tracers, and saves screenshots of every animation (see [KNOWN_ISSUES.md](KNOWN_ISSUES.md) for running it in the
   cloud). Copy one for a new gun.
 - A part whose `bone` isn't in the animation file is drawn still. A missing or broken animation
   file leaves the whole gun still and without arms, and the log says what failed to load.

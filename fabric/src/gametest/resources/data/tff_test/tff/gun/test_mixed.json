@@ -1,0 +1,6 @@
+{
+  "ammo": ["tff_test:test_ball", "tff_test:test_tracer"],
+  "capacity": 4,
+  "fire_interval": 1,
+  "reload": { "mode": "per_round", "ticks": 4, "round_ticks": 2 }
+}

@@ -5,12 +5,19 @@ import io.github.trini3.tff.config.TffConfig;
 import io.github.trini3.tff.data.AmmoDefinition;
 import io.github.trini3.tff.gun.GunMath;
 import io.github.trini3.tff.registry.TffDamageTypes;
+import io.github.trini3.tff.registry.TffEntities;
+import io.github.trini3.tff.registry.TffRegistries;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.ints.IntSet;
+import java.util.Optional;
 import net.minecraft.core.particles.BlockParticleOption;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
@@ -28,14 +35,22 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Vector3f;
+import org.joml.Vector3fc;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The projectile every gun fires. Flight and hit numbers come from the {@link AmmoDefinition};
  * what happens on impact comes from its {@link ProjectileBehavior}. Bullets are short-lived and
- * never saved. They have no model (they move several blocks per tick), so nothing custom is
- * rendered.
+ * never saved. Plain bullets are not drawn (they move several blocks per tick); tracers
+ * ({@link TffEntities#TRACER}) are drawn as a glowing streak. The ammo id and the point the
+ * bullet was fired from are synced, so clients fly tracers with the same numbers as the server
+ * and stop them where they hit a block.
  */
 public class BulletEntity extends Projectile {
+	private static final EntityDataAccessor<String> DATA_AMMO = SynchedEntityData.defineId(BulletEntity.class, EntityDataSerializers.STRING);
+	private static final EntityDataAccessor<Vector3fc> DATA_ORIGIN = SynchedEntityData.defineId(BulletEntity.class, EntityDataSerializers.VECTOR3);
+
 	private ProjectileBehavior behavior = ProjectileBehavior.BULLET;
 	private float damage = 4f;
 	private float minDamage = 4f;
@@ -47,22 +62,103 @@ public class BulletEntity extends Projectile {
 	private int pierceLeft;
 	private Vec3 origin = Vec3.ZERO;
 	private final IntSet hitEntities = new IntOpenHashSet(2);
+	private AmmoDefinition.@Nullable Tracer tracer;
+	/** Client: the tick this bullet hit a block (or an entity it could not pierce), or -1 while in flight. */
+	private int impactTick = -1;
+	private float impactSpeed;
+	private Vec3 direction = new Vec3(0.0, 0.0, 1.0);
 
 	public BulletEntity(EntityType<? extends BulletEntity> type, Level level) {
 		super(type, level);
 	}
 
-	public void configure(AmmoDefinition ammo, ProjectileBehavior behavior, float damageMultiplier, Vec3 origin) {
+	/**
+	 * Sets up a fresh bullet (server side) from its ammo, before it is added to the level.
+	 *
+	 * @param key              the ammo's id, synced to clients so they can draw tracers
+	 * @param damageMultiplier the gun's damage multiplier
+	 * @param origin           where it was fired from (the shooter's eye)
+	 */
+	public void configure(ResourceKey<AmmoDefinition> key, AmmoDefinition ammo, ProjectileBehavior behavior, float damageMultiplier, Vec3 origin) {
 		this.behavior = behavior;
 		this.damage = ammo.damage() * damageMultiplier;
 		this.minDamage = ammo.minDamage() * damageMultiplier;
 		this.falloffStart = ammo.falloffStart();
 		this.falloffEnd = ammo.falloffEnd();
+		this.applyFlight(ammo);
+		this.origin = origin;
+		this.entityData.set(DATA_AMMO, key.identifier().toString());
+		this.entityData.set(DATA_ORIGIN, origin.toVector3f());
+	}
+
+	/** Flight numbers both sides use, so a client flies a tracer the way the server flies it. */
+	private void applyFlight(AmmoDefinition ammo) {
 		this.gravity = ammo.gravity();
 		this.drag = ammo.drag();
 		this.lifetime = ammo.lifetime();
 		this.pierceLeft = ammo.pierce();
-		this.origin = origin;
+		this.tracer = ammo.tracer().orElse(null);
+	}
+
+	@Override
+	public void onSyncedDataUpdated(EntityDataAccessor<?> accessor) {
+		super.onSyncedDataUpdated(accessor);
+		if (this.level().isClientSide() && DATA_AMMO.equals(accessor)) {
+			this.ammo().flatMap(key -> TffRegistries.ammo(this.registryAccess(), key)).ifPresent(this::applyFlight);
+		}
+		if (this.level().isClientSide() && DATA_ORIGIN.equals(accessor)) {
+			this.origin = new Vec3(this.entityData.get(DATA_ORIGIN));
+		}
+	}
+
+	/** The ammo this bullet was fired as (on both sides), or empty for a bullet that was never {@linkplain #configure configured}. */
+	public Optional<ResourceKey<AmmoDefinition>> ammo() {
+		String id = this.entityData.get(DATA_AMMO);
+		return id.isEmpty() ? Optional.empty() : Optional.ofNullable(Identifier.tryParse(id)).map(parsed -> ResourceKey.create(TffRegistries.AMMO, parsed));
+	}
+
+	/** The tracer look of this bullet's ammo, or empty for a plain bullet (or a client that doesn't know the ammo). */
+	public Optional<AmmoDefinition.Tracer> tracer() {
+		return Optional.ofNullable(this.tracer);
+	}
+
+	/** Where the bullet was fired from: the shooter's eye. */
+	public Vec3 origin() {
+		return this.origin;
+	}
+
+	/** Client: whether the bullet has hit something and stopped, waiting for the server to remove it. */
+	public boolean impacted() {
+		return this.impactTick >= 0;
+	}
+
+	/** Client: ticks since the bullet stopped where it hit, or -1 while in flight. */
+	public int ticksSinceImpact() {
+		return this.impactTick < 0 ? -1 : this.tickCount - this.impactTick;
+	}
+
+	/** Client: the speed in blocks per tick the bullet had when it stopped where it hit. */
+	public float impactSpeed() {
+		return this.impactSpeed;
+	}
+
+	/** The way the bullet is flying (or was flying when it stopped), as a unit vector. */
+	public Vec3 direction() {
+		return this.direction;
+	}
+
+	@Override
+	public void setDeltaMovement(Vec3 movement) {
+		super.setDeltaMovement(movement);
+		// Also set from the spawn packet, so a tracer drawn before its first tick points the right way.
+		if (movement.lengthSqr() > 1.0E-8) {
+			this.direction = movement.normalize();
+		}
+	}
+
+	/** Whether the tracer burns {@code partialTick} into the current tick (false for plain bullets). */
+	public boolean tracerBurning(float partialTick) {
+		return this.tracer != null && this.tracer.burning(this.tickCount + partialTick);
 	}
 
 	public void alignRotationToMovement() {
@@ -84,6 +180,10 @@ public class BulletEntity extends Projectile {
 			if (this.isRemoved()) {
 				return;
 			}
+		} else if (this.impacted()) {
+			// Client: stopped where it hit; the server removes it in a moment.
+			super.tick();
+			return;
 		}
 
 		Vec3 movement = this.getDeltaMovement();
@@ -93,8 +193,15 @@ public class BulletEntity extends Projectile {
 		this.updateRotation();
 		super.tick();
 
-		if (hit.getType() != HitResult.Type.MISS && this.isAlive() && !this.level().isClientSide()) {
-			this.hitTargetOrDeflectSelf(hit);
+		if (hit.getType() != HitResult.Type.MISS && this.isAlive()) {
+			if (this.level().isClientSide()) {
+				this.clientHit(hit);
+			} else {
+				this.hitTargetOrDeflectSelf(hit);
+			}
+		}
+		if (this.impacted()) {
+			return;
 		}
 		if (this.isInWater()) {
 			this.setDeltaMovement(movement.scale(0.6));
@@ -102,6 +209,22 @@ public class BulletEntity extends Projectile {
 			this.setDeltaMovement(movement.scale(this.drag));
 		}
 		this.applyGravity();
+	}
+
+	/**
+	 * The client's guess at what the server does with a hit, so a tracer stops at the wall it hits
+	 * instead of flying on until the server's removal arrives: blocks stop it, entities only once
+	 * its pierce is used up (as {@link ProjectileBehavior#BULLET} does).
+	 */
+	private void clientHit(HitResult hit) {
+		if (hit instanceof EntityHitResult entityHit && this.pierceLeft > 0) {
+			this.pierceLeft--;
+			this.hitEntities.add(entityHit.getEntity().getId());
+			return;
+		}
+		this.impactTick = this.tickCount;
+		this.impactSpeed = (float) this.getDeltaMovement().length();
+		this.setDeltaMovement(Vec3.ZERO);
 	}
 
 	/**
@@ -197,7 +320,10 @@ public class BulletEntity extends Projectile {
 		}
 	}
 
-	/** Small puff of block fragments at the impact point (vanilla particles, shader safe). */
+	/**
+	 * Small puff of block fragments at the impact point, and for a burning tracer a few sparks of
+	 * its composition (vanilla particles, shader safe).
+	 */
 	public void impactEffects(ServerLevel level, BlockHitResult hit) {
 		BlockState state = level.getBlockState(hit.getBlockPos());
 		Vec3 at = hit.getLocation();
@@ -205,10 +331,15 @@ public class BulletEntity extends Projectile {
 			level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, state), at.x, at.y, at.z, 3, 0.02, 0.02, 0.02, 0.05);
 		}
 		level.sendParticles(ParticleTypes.SMOKE, at.x, at.y, at.z, 1, 0.0, 0.0, 0.0, 0.01);
+		if (this.tracerBurning(0f)) {
+			level.sendParticles(ParticleTypes.SMALL_FLAME, at.x, at.y, at.z, 4, 0.03, 0.03, 0.03, 0.05);
+		}
 	}
 
 	@Override
 	protected void defineSynchedData(SynchedEntityData.Builder builder) {
+		builder.define(DATA_AMMO, "");
+		builder.define(DATA_ORIGIN, new Vector3f());
 	}
 
 	@Override
@@ -228,5 +359,12 @@ public class BulletEntity extends Projectile {
 	@Override
 	public boolean isPickable() {
 		return false;
+	}
+
+	/** Tracers are drawn as far away as they are tracked (their tiny hitbox would otherwise cull them at 8 blocks). */
+	@Override
+	public boolean shouldRenderAtSqrDistance(double distance) {
+		double range = 320.0 * getViewScale();
+		return this.tracer != null ? distance < range * range : super.shouldRenderAtSqrDistance(distance);
 	}
 }

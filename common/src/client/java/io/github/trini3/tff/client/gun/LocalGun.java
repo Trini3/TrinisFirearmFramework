@@ -3,6 +3,7 @@ package io.github.trini3.tff.client.gun;
 import io.github.trini3.tff.anim.Easing;
 import io.github.trini3.tff.client.ClientClock;
 import io.github.trini3.tff.client.platform.TffClientPlatform;
+import io.github.trini3.tff.data.AmmoDefinition;
 import io.github.trini3.tff.data.GunDefinition;
 import io.github.trini3.tff.data.GunState;
 import io.github.trini3.tff.gun.GunItem;
@@ -10,10 +11,13 @@ import io.github.trini3.tff.gun.GunLogic;
 import io.github.trini3.tff.gun.GunStats;
 import io.github.trini3.tff.network.FireGunPayload;
 import io.github.trini3.tff.network.ReloadGunPayload;
+import io.github.trini3.tff.network.SelectAmmoPayload;
 import io.github.trini3.tff.registry.TffComponents;
+import io.github.trini3.tff.registry.TffRegistries;
 import java.util.Objects;
 import java.util.Optional;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
@@ -34,6 +38,8 @@ import org.jspecify.annotations.Nullable;
  *       than we expected (it ran out of rounds to load), ours closes up too</li>
  *   <li>manual actions: whether a spent case is in the chamber follows our own prediction, and
  *       the server's state again once it has had {@link #CONFIRM_TICKS} to catch up</li>
+ *   <li>ammo selection: the type we asked for counts as selected until the server's state shows
+ *       it, or {@link #CONFIRM_TICKS} pass</li>
  * </ul>
  * Animation times use {@link ClientClock}, so they never jump when the server corrects the
  * world time. Only the main-hand gun is tracked; switching slots resets everything.
@@ -75,6 +81,9 @@ public final class LocalGun {
 	private static float cancelProgress;
 	private static int cancelStep;
 
+	private static @Nullable ResourceKey<AmmoDefinition> pendingAmmo;
+	private static long pendingAmmoTick = NEVER;
+
 	private static boolean spent;
 	private static boolean cycling;
 	private static long cycleStartTick;
@@ -106,6 +115,8 @@ public final class LocalGun {
 		lastReloadStep = Integer.MIN_VALUE;
 		lastReloadEndTick = NEVER;
 		cancelTime = Double.NEGATIVE_INFINITY;
+		pendingAmmo = null;
+		pendingAmmoTick = NEVER;
 		spent = false;
 		cycling = false;
 		lastActionTick = NEVER;
@@ -199,7 +210,29 @@ public final class LocalGun {
 			// Our last shot, bolt work or reload has had time to land: show the server's chamber.
 			spent = state.spent() && gun.manualAction();
 		}
+		if (pendingAmmo != null && (state.selectedAmmo().equals(Optional.of(pendingAmmo)) || now - pendingAmmoTick > CONFIRM_TICKS)) {
+			pendingAmmo = null;
+		}
 		server = state;
+	}
+
+	/** {@code state} with the ammo type we asked for selected, if the server hasn't shown it yet. */
+	private static GunState withPendingAmmo(GunState state) {
+		return pendingAmmo == null ? state : state.withSelectedAmmo(Optional.of(pendingAmmo));
+	}
+
+	/**
+	 * Moves on to the next ammo type the gun takes (see {@link GunLogic#nextAmmo}) for the next
+	 * reloads, shows which one above the hotbar, and tells the server.
+	 */
+	public static void switchAmmo(LocalPlayer player, ItemStack stack, GunDefinition gun) {
+		ResourceKey<AmmoDefinition> next = GunLogic.nextAmmo(player, gun, withPendingAmmo(GunItem.state(stack)), player.registryAccess());
+		pendingAmmo = next;
+		pendingAmmoTick = ClientClock.ticks();
+		TffClientPlatform.INSTANCE.sendToServer(new SelectAmmoPayload(next));
+		TffRegistries.ammo(player.registryAccess(), next).ifPresent(ammo -> player.sendOverlayMessage(player.hasInfiniteMaterials()
+			? Component.translatable("message.tff.ammo_selected", GunItem.ammoName(ammo))
+			: Component.translatable("message.tff.ammo_selected.count", GunItem.ammoName(ammo), GunLogic.countAmmo(player, ammo))));
 	}
 
 	/** Orders reload steps as they happen: the first, each further round, then the end step. */
@@ -379,7 +412,7 @@ public final class LocalGun {
 			return false;
 		}
 		int rounds = rounds(gun);
-		GunState predicted = server.withoutReload().withoutCycle().withRounds(rounds, server.ammo()).withCapacity(gun.capacity());
+		GunState predicted = withPendingAmmo(server).withoutReload().withoutCycle().withRounds(rounds, server.ammo()).withCapacity(gun.capacity());
 		if (GunLogic.checkReload(player, gun, predicted, player.registryAccess()) != GunLogic.ReloadResult.STARTED) {
 			return false;
 		}

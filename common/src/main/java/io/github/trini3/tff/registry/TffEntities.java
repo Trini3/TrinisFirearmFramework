@@ -21,6 +21,21 @@ public final class TffEntities {
 			.updateInterval(20)
 			.build(ResourceKey.create(Registries.ENTITY_TYPE, Tff.id("bullet"))));
 
+	/**
+	 * A bullet from tracer ammo ({@code "tracer"} in the ammo file). The same entity as {@link #BULLET},
+	 * but clients draw it as a glowing streak and track it from 16 chunks away (as far as the view
+	 * distance allows), so a tracer is seen most of the way to where it lands.
+	 */
+	public static final Supplier<EntityType<BulletEntity>> TRACER = TffPlatform.INSTANCE.register(
+		BuiltInRegistries.ENTITY_TYPE, Tff.id("tracer"),
+		() -> EntityType.Builder.<BulletEntity>of(BulletEntity::new, MobCategory.MISC)
+			.noLootTable()
+			.noSave()
+			.sized(0.125f, 0.125f)
+			.clientTrackingRange(16)
+			.updateInterval(20)
+			.build(ResourceKey.create(Registries.ENTITY_TYPE, Tff.id("tracer"))));
+
 	private TffEntities() {}
 
 	public static void init() {}

@@ -1,6 +1,7 @@
 {
   "item.mosin.mosin_nagant": "Mosin-Nagant",
   "item.mosin.762x54r_round": "7.62x54R Round",
+  "item.mosin.762x54r_tracer_round": "7.62x54R Tracer Round",
   "subtitles.mosin.fire": "Rifle fires",
   "subtitles.mosin.bolt_open": "Rifle bolt opens",
   "subtitles.mosin.bolt_close": "Rifle bolt closes",

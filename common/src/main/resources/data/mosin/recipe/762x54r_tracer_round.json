@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "equipment",
+  "ingredients": [
+    "mosin:762x54r_round",
+    "mosin:762x54r_round",
+    "mosin:762x54r_round",
+    "mosin:762x54r_round",
+    "minecraft:glowstone_dust"
+  ],
+  "result": {
+    "id": "mosin:762x54r_tracer_round",
+    "count": 4
+  }
+}

@@ -34,18 +34,21 @@ class TffConfigTest {
 		TffConfig config = TffConfig.load(this.file());
 		assertEquals(1.5f, config.headshotMultiplier());
 		assertFalse(config.headshotSparks(), "sparks are off by default");
+		assertTrue(config.tracerLights(), "tracer lights are on by default");
 		JsonObject json = this.read();
 		assertEquals(1.5f, json.get("headshot_multiplier").getAsFloat(), "the defaults are written out");
 		assertFalse(json.get("headshot_sparks").getAsBoolean());
+		assertTrue(json.get("tracer_lights").getAsBoolean());
 	}
 
 	@Test
 	void valuesAreRead() throws Exception {
-		String text = "{\"headshot_multiplier\": 2.25, \"headshot_sparks\": true}";
+		String text = "{\"headshot_multiplier\": 2.25, \"headshot_sparks\": true, \"tracer_lights\": false}";
 		this.write(text);
 		TffConfig config = TffConfig.load(this.file());
 		assertEquals(2.25f, config.headshotMultiplier());
 		assertTrue(config.headshotSparks());
+		assertFalse(config.tracerLights());
 		assertEquals(text, Files.readString(this.file()), "file left as it was");
 	}
 
@@ -59,6 +62,17 @@ class TffConfigTest {
 		JsonObject json = this.read();
 		assertEquals(2f, json.get("headshot_multiplier").getAsFloat(), "the multiplier is kept");
 		assertFalse(json.get("headshot_sparks").getAsBoolean(), "the new setting is added");
+	}
+
+	/** A file from before {@code tracer_lights} existed keeps its settings and gets tracer lights, on. */
+	@Test
+	void tracerLightsAreAddedOn() throws Exception {
+		this.write("{\"headshot_multiplier\": 1.75, \"headshot_sparks\": true}");
+		TffConfig config = TffConfig.load(this.file());
+		assertEquals(new TffConfig(1.75f, true, true), config);
+		JsonObject json = this.read();
+		assertTrue(json.get("headshot_sparks").getAsBoolean(), "existing settings are kept");
+		assertTrue(json.get("tracer_lights").getAsBoolean(), "the new setting is added, on");
 	}
 
 	@Test

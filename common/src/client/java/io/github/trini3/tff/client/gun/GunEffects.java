@@ -69,7 +69,11 @@ public final class GunEffects {
 		}
 	}
 
-	private static Optional<Vec3> firstPersonMuzzle(Minecraft mc, LocalPlayer player) {
+	/**
+	 * Where the shooter sees the muzzle of their first-person gun, in the world, or empty when not
+	 * in first person (or the gun wasn't drawn just now).
+	 */
+	public static Optional<Vec3> firstPersonMuzzle(Minecraft mc, LocalPlayer player) {
 		if (!mc.options.getCameraType().isFirstPerson()) {
 			return Optional.empty();
 		}
