@@ -12,6 +12,7 @@ public final class TffTestContent implements ModInitializer {
 	public static Supplier<GunItem> TEST_TUBE;
 	public static Supplier<GunItem> TEST_BOLT;
 	public static Supplier<GunItem> TEST_MIXED;
+	public static Supplier<GunItem> TEST_MIXED_MAGAZINE;
 
 	@Override
 	public void onInitialize() {
@@ -19,5 +20,6 @@ public final class TffTestContent implements ModInitializer {
 		TEST_TUBE = TffApi.registerGun(Identifier.fromNamespaceAndPath("tff_test", "test_tube"));
 		TEST_BOLT = TffApi.registerGun(Identifier.fromNamespaceAndPath("tff_test", "test_bolt"));
 		TEST_MIXED = TffApi.registerGun(Identifier.fromNamespaceAndPath("tff_test", "test_mixed"));
+		TEST_MIXED_MAGAZINE = TffApi.registerGun(Identifier.fromNamespaceAndPath("tff_test", "test_mixed_magazine"));
 	}
 }

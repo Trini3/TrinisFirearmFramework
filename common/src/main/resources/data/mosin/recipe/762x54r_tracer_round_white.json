@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "762x54r_tracer_round_dyed",
+  "key": {
+    "#": "mosin:762x54r_tracer_round",
+    "D": "minecraft:white_dye"
+  },
+  "pattern": [
+    "###",
+    "#D#",
+    "###"
+  ],
+  "result": {
+    "id": "mosin:762x54r_tracer_round",
+    "count": 8,
+    "components": {
+      "minecraft:dyed_color": 16054015
+    }
+  }
+}

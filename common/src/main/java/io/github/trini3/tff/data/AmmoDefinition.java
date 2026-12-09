@@ -94,28 +94,51 @@ public record AmmoDefinition(
 	 * with LambDynamicLights installed it also lights up what it passes (unless the client turns
 	 * {@code tracer_lights} off in {@code config/tff.json}).
 	 *
-	 * @param color     colour of the glow; the core burns closer to white
+	 * Rounds of tracer ammo can burn in other colours than the ammo's own: a round's colour comes
+	 * from the {@code minecraft:dyed_color} component of its item (see {@link Round}).
+	 *
+	 * @param color     colour of the glow (ARGB, opaque) for rounds that have no colour of their own;
+	 *                  the core burns closer to white
 	 * @param length    longest streak in blocks (shorter right after leaving the muzzle)
 	 * @param size      scales the streak's width and the glow at its head
 	 * @param light     light level (0 to 15) the tracer casts on its surroundings, 0 for none
 	 * @param burnTicks ticks the tracer burns before it goes out, 0 to burn for the whole flight
+	 * @param colors    other colours ({@code 0xRRGGBB}) to offer for this ammo: in the creative tab,
+	 *                  and for players who have none of the ammo to pick from
 	 */
-	public record Tracer(int color, float length, float size, int light, int burnTicks) {
+	public record Tracer(int color, float length, float size, int light, int burnTicks, List<Integer> colors) {
 		/** Red-orange, like most real tracers (strontium salts burning). */
 		public static final int DEFAULT_COLOR = 0xFFFF4A1C;
-		public static final Tracer DEFAULT = new Tracer(DEFAULT_COLOR, 10f, 1f, 9, 0);
+		public static final int MAX_COLORS = 32;
+		public static final Tracer DEFAULT = new Tracer(DEFAULT_COLOR, 10f, 1f, 9, 0, List.of());
 
 		public static final Codec<Tracer> CODEC = RecordCodecBuilder.create(i -> i.group(
 			ExtraCodecs.STRING_RGB_COLOR.optionalFieldOf("color", DEFAULT.color()).forGetter(Tracer::color),
 			Codec.floatRange(0.5f, 64f).optionalFieldOf("length", DEFAULT.length()).forGetter(Tracer::length),
 			Codec.floatRange(0.1f, 8f).optionalFieldOf("size", DEFAULT.size()).forGetter(Tracer::size),
 			Codec.intRange(0, 15).optionalFieldOf("light", DEFAULT.light()).forGetter(Tracer::light),
-			ExtraCodecs.NON_NEGATIVE_INT.optionalFieldOf("burn_ticks", DEFAULT.burnTicks()).forGetter(Tracer::burnTicks)
+			ExtraCodecs.NON_NEGATIVE_INT.optionalFieldOf("burn_ticks", DEFAULT.burnTicks()).forGetter(Tracer::burnTicks),
+			ExtraCodecs.STRING_RGB_COLOR.listOf(0, MAX_COLORS).optionalFieldOf("colors", List.of()).forGetter(Tracer::colors)
 		).apply(i, Tracer::new));
+
+		public Tracer {
+			color = 0xFF000000 | color;
+			colors = colors.stream().map(rgb -> rgb & 0xFFFFFF).distinct().toList();
+		}
 
 		/** Whether the tracer still burns {@code age} ticks after it was fired. */
 		public boolean burning(float age) {
 			return this.burnTicks <= 0 || age < this.burnTicks;
+		}
+
+		/** The ammo's own colour as {@code 0xRRGGBB}. */
+		public int rgb() {
+			return this.color & 0xFFFFFF;
+		}
+
+		/** This tracer burning in {@code rgb} ({@code 0xRRGGBB}) instead. */
+		public Tracer withColor(int rgb) {
+			return new Tracer(0xFF000000 | rgb, this.length, this.size, this.light, this.burnTicks, this.colors);
 		}
 	}
 }

@@ -6,5 +6,6 @@
   "subtitles.mosin.bolt_open": "Rifle bolt opens",
   "subtitles.mosin.bolt_close": "Rifle bolt closes",
   "subtitles.mosin.round_in": "Rifle round loaded",
-  "subtitles.mosin.dry_fire": "Rifle clicks"
+  "subtitles.mosin.dry_fire": "Rifle clicks",
+  "load.mosin.last_round_tracer": "last round tracer"
 }

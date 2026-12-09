@@ -6,12 +6,14 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTab;
 import net.fabricmc.fabric.api.event.registry.DynamicRegistries;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.core.Registry;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -48,11 +50,11 @@ public final class FabricPlatform implements TffPlatform {
 	}
 
 	@Override
-	public CreativeModeTab createCreativeTab(Component title, Supplier<ItemStack> icon, Supplier<List<ItemStack>> items) {
+	public CreativeModeTab createCreativeTab(Component title, Supplier<ItemStack> icon, Function<HolderLookup.Provider, List<ItemStack>> items) {
 		return FabricCreativeModeTab.builder()
 			.title(title)
 			.icon(icon)
-			.displayItems((parameters, output) -> items.get().forEach(output::accept))
+			.displayItems((parameters, output) -> items.apply(parameters.holders()).forEach(output::accept))
 			.build();
 	}
 

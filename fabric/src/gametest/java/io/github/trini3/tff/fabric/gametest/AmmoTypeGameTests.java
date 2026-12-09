@@ -4,6 +4,8 @@ import io.github.trini3.tff.data.AmmoDefinition;
 import io.github.trini3.tff.data.GunDefinition;
 import io.github.trini3.tff.data.GunState;
 import io.github.trini3.tff.data.GunState.Rounds;
+import io.github.trini3.tff.data.LoadPlan;
+import io.github.trini3.tff.data.Round;
 import io.github.trini3.tff.gun.GunItem;
 import io.github.trini3.tff.gun.GunLogic;
 import io.github.trini3.tff.gun.GunLogic.FireResult;
@@ -45,24 +47,29 @@ public final class AmmoTypeGameTests {
 	private static final ResourceKey<AmmoDefinition> MOSIN_BALL = ammoKey("mosin", "762x54r");
 	private static final ResourceKey<AmmoDefinition> MOSIN_TRACER = ammoKey("mosin", "762x54r_tracer");
 
-	private static ResourceKey<AmmoDefinition> ammoKey(String namespace, String path) {
+	static ResourceKey<AmmoDefinition> ammoKey(String namespace, String path) {
 		return ResourceKey.create(TffRegistries.AMMO, Identifier.fromNamespaceAndPath(namespace, path));
 	}
 
 	/** A player in the test area facing +Z, holding {@code gun} with {@code loaded} in it. The gun ticks like a held item. */
-	private static Player shooter(GameTestHelper helper, GameType mode, ItemStack gun, int capacity, List<Rounds> loaded) {
+	static Player shooter(GameTestHelper helper, GameType mode, ItemStack gun, int capacity, List<Rounds> loaded) {
 		Player player = helper.makeMockServerPlayer(mode);
 		Vec3 pos = helper.absoluteVec(new Vec3(1.5, 1, 1.5));
 		player.snapTo(pos.x, pos.y, pos.z, 0f, 0f);
 		GunState state = GunState.EMPTY.withCapacity(capacity);
 		for (Rounds rounds : loaded) {
-			state = state.withRoundsLoaded(rounds.ammo(), rounds.count());
+			state = state.withRoundsLoaded(rounds.round(), rounds.count());
 		}
 		GunItem.setState(gun, state);
 		player.setItemInHand(InteractionHand.MAIN_HAND, gun);
 		// Mock players aren't ticked by the level, so tick the held gun as a real player's inventory would.
 		helper.onEachTick(() -> GunLogic.inventoryTick(player, gun, helper.getLevel(), true));
 		return player;
+	}
+
+	/** Sets the main-hand gun to load only {@code ammo}, as the switch-ammo key would. */
+	private static boolean select(Player player, ResourceKey<AmmoDefinition> ammo) {
+		return GunLogic.setLoadPlan(player, LoadPlan.of(new Round(ammo)), false);
 	}
 
 	private static Player mixedShooter(GameTestHelper helper, ItemStack gun, List<Rounds> loaded) {
@@ -74,13 +81,13 @@ public final class AmmoTypeGameTests {
 			.orElseThrow(() -> helper.assertionException("test_mixed definition missing"));
 	}
 
-	private static List<BulletEntity> bulletsFrom(GameTestHelper helper, Player player) {
+	static List<BulletEntity> bulletsFrom(GameTestHelper helper, Player player) {
 		AABB box = new AABB(player.blockPosition()).inflate(64);
 		return helper.getLevel().getEntitiesOfClass(BulletEntity.class, box, b -> b.getOwner() == player);
 	}
 
 	/** Fires once and returns the one bullet the shot made. */
-	private static BulletEntity fire(GameTestHelper helper, Player player, String what) {
+	static BulletEntity fire(GameTestHelper helper, Player player, String what) {
 		Set<BulletEntity> before = new HashSet<>(bulletsFrom(helper, player));
 		helper.assertValueEqual(GunLogic.tryFire(player, 0f, 0f), FireResult.FIRED, what);
 		List<BulletEntity> fired = bulletsFrom(helper, player).stream().filter(b -> !before.contains(b)).toList();
@@ -101,12 +108,12 @@ public final class AmmoTypeGameTests {
 	public void selectingOnlyTakesAmmoTheGunTakes(GameTestHelper helper) {
 		ItemStack gun = new ItemStack(TffTestContent.TEST_MIXED.get());
 		Player player = mixedShooter(helper, gun, List.of());
-		helper.assertFalse(GunLogic.selectAmmo(player, SHELL), "the gun doesn't take shells");
-		helper.assertValueEqual(GunItem.state(gun).selectedAmmo(), Optional.empty(), "nothing selected");
-		helper.assertTrue(GunLogic.selectAmmo(player, TRACER), "the gun takes tracers");
-		helper.assertValueEqual(GunItem.state(gun).selectedAmmo(), Optional.of(TRACER), "tracers selected");
+		helper.assertFalse(select(player, SHELL), "the gun doesn't take shells");
+		helper.assertTrue(GunItem.state(gun).plan().isDefault(), "nothing selected");
+		helper.assertTrue(select(player, TRACER), "the gun takes tracers");
+		helper.assertValueEqual(GunItem.state(gun).plan(), LoadPlan.of(new Round(TRACER)), "tracers selected");
 		player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STICK));
-		helper.assertFalse(GunLogic.selectAmmo(player, BALL), "no gun in hand");
+		helper.assertFalse(select(player, BALL), "no gun in hand");
 		helper.succeed();
 	}
 
@@ -118,25 +125,27 @@ public final class AmmoTypeGameTests {
 		GunDefinition def = mixedGun(helper);
 		var registries = helper.getLevel().registryAccess();
 		GunState none = GunItem.state(gun);
-		GunState ball = none.withSelectedAmmo(Optional.of(BALL));
-		GunState tracer = none.withSelectedAmmo(Optional.of(TRACER));
+		LoadPlan onlyBall = LoadPlan.of(new Round(BALL));
+		LoadPlan onlyTracer = LoadPlan.of(new Round(TRACER));
+		GunState ball = none.withPlan(onlyBall);
+		GunState tracer = none.withPlan(onlyTracer);
 
 		player.getInventory().add(new ItemStack(Items.IRON_NUGGET, 4));
 		player.getInventory().add(new ItemStack(Items.GLOWSTONE_DUST, 4));
-		helper.assertValueEqual(GunLogic.nextAmmo(player, def, none, registries), TRACER, "nothing selected loads ball, so next is tracer");
-		helper.assertValueEqual(GunLogic.nextAmmo(player, def, tracer, registries), BALL, "back round to ball");
+		helper.assertValueEqual(GunLogic.nextPlan(player, def, none, registries), onlyTracer, "nothing selected loads ball, so next is tracer");
+		helper.assertValueEqual(GunLogic.nextPlan(player, def, tracer, registries), onlyBall, "back round to ball");
 
 		player.getInventory().clearContent();
 		player.getInventory().add(new ItemStack(Items.IRON_NUGGET, 4));
-		helper.assertValueEqual(GunLogic.nextAmmo(player, def, ball, registries), BALL, "no tracers to switch to");
-		helper.assertValueEqual(GunLogic.nextAmmo(player, def, tracer, registries), BALL, "off a type the player has none of");
+		helper.assertValueEqual(GunLogic.nextPlan(player, def, ball, registries), onlyBall, "no tracers to switch to");
+		helper.assertValueEqual(GunLogic.nextPlan(player, def, tracer, registries), onlyBall, "off a type the player has none of");
 
 		player.getInventory().clearContent();
-		helper.assertValueEqual(GunLogic.nextAmmo(player, def, ball, registries), TRACER, "with no rounds at all, every type");
+		helper.assertValueEqual(GunLogic.nextPlan(player, def, ball, registries), onlyTracer, "with no rounds at all, every type");
 
 		Player creative = helper.makeMockServerPlayer(GameType.CREATIVE);
 		creative.getInventory().add(new ItemStack(Items.IRON_NUGGET, 4));
-		helper.assertValueEqual(GunLogic.nextAmmo(creative, def, ball, registries), TRACER, "creative players load any type");
+		helper.assertValueEqual(GunLogic.nextPlan(creative, def, ball, registries), onlyTracer, "creative players load any type");
 		helper.succeed();
 	}
 
@@ -152,7 +161,7 @@ public final class AmmoTypeGameTests {
 		var registries = helper.getLevel().registryAccess();
 		helper.assertValueEqual(GunLogic.findAmmo(player, def, GunItem.state(gun), registries).map(GunLogic.AmmoMatch::key), Optional.of(BALL),
 			"with nothing selected, the first type in the gun's list");
-		GunLogic.selectAmmo(player, TRACER);
+		select(player, TRACER);
 		helper.assertValueEqual(GunLogic.startReload(player), GunLogic.ReloadResult.STARTED, "reload start");
 		helper.startSequence()
 			// 4 ticks for the first round, 2 for each of the other 3.
@@ -162,7 +171,7 @@ public final class AmmoTypeGameTests {
 				helper.assertValueEqual(state.loaded(), List.of(new Rounds(TRACER, 4)), "loaded");
 				helper.assertValueEqual(player.getInventory().countItem(Items.GLOWSTONE_DUST), 4, "tracers used");
 				helper.assertValueEqual(player.getInventory().countItem(Items.IRON_NUGGET), 8, "ball rounds left alone");
-				helper.assertValueEqual(state.selectedAmmo(), Optional.of(TRACER), "still selected");
+				helper.assertValueEqual(state.plan(), LoadPlan.of(new Round(TRACER)), "still selected");
 			})
 			.thenSucceed();
 	}
@@ -173,7 +182,7 @@ public final class AmmoTypeGameTests {
 		Player player = mixedShooter(helper, gun, List.of());
 		player.getInventory().add(new ItemStack(Items.IRON_NUGGET, 4));
 		player.getInventory().add(new ItemStack(Items.GLOWSTONE_DUST, 1));
-		GunLogic.selectAmmo(player, TRACER);
+		select(player, TRACER);
 		GunLogic.startReload(player);
 		helper.startSequence()
 			.thenExecuteAfter(11, () -> {
@@ -181,7 +190,7 @@ public final class AmmoTypeGameTests {
 				helper.assertFalse(state.reloading(), "done");
 				helper.assertValueEqual(state.loaded(), List.of(new Rounds(TRACER, 1), new Rounds(BALL, 3)), "loaded, bottom first");
 				helper.assertValueEqual(player.getInventory().countItem(Items.IRON_NUGGET), 1, "ball rounds used");
-				helper.assertValueEqual(state.selectedAmmo(), Optional.of(TRACER), "tracers stay selected for the next reload");
+				helper.assertValueEqual(state.plan(), LoadPlan.of(new Round(TRACER)), "tracers stay selected for the next reload");
 			})
 			.thenSucceed();
 	}
@@ -197,7 +206,7 @@ public final class AmmoTypeGameTests {
 		helper.startSequence()
 			.thenExecuteAfter(5, () -> {
 				helper.assertValueEqual(GunItem.state(gun).loaded(), List.of(new Rounds(BALL, 1)), "first round");
-				helper.assertTrue(GunLogic.selectAmmo(player, TRACER), "switch");
+				helper.assertTrue(select(player, TRACER), "switch");
 				helper.assertTrue(GunItem.state(gun).reloading(), "the reload carries on");
 			})
 			.thenExecuteAfter(6, () -> {
@@ -212,7 +221,7 @@ public final class AmmoTypeGameTests {
 	public void creativeLoadsTheSelectedTypeForFree(GameTestHelper helper) {
 		ItemStack gun = new ItemStack(TffTestContent.TEST_MIXED.get());
 		Player player = shooter(helper, GameType.CREATIVE, gun, 4, List.of());
-		GunLogic.selectAmmo(player, TRACER);
+		select(player, TRACER);
 		helper.assertValueEqual(GunLogic.startReload(player), GunLogic.ReloadResult.STARTED, "reload with an empty inventory");
 		helper.startSequence()
 			.thenExecuteAfter(11, () -> helper.assertValueEqual(GunItem.state(gun).loaded(), List.of(new Rounds(TRACER, 4)), "loaded"))
@@ -227,7 +236,7 @@ public final class AmmoTypeGameTests {
 		ItemStack gun = new ItemStack(TffTestContent.TEST_MIXED.get());
 		Player player = mixedShooter(helper, gun, List.of(new Rounds(BALL, 2)));
 		player.getInventory().add(new ItemStack(Items.GLOWSTONE_DUST, 2));
-		GunLogic.selectAmmo(player, TRACER);
+		select(player, TRACER);
 		helper.assertValueEqual(GunLogic.startReload(player), GunLogic.ReloadResult.STARTED, "topping up");
 		helper.startSequence()
 			.thenExecuteAfter(7, () -> {

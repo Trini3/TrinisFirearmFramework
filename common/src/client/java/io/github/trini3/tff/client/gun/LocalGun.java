@@ -3,17 +3,17 @@ package io.github.trini3.tff.client.gun;
 import io.github.trini3.tff.anim.Easing;
 import io.github.trini3.tff.client.ClientClock;
 import io.github.trini3.tff.client.platform.TffClientPlatform;
-import io.github.trini3.tff.data.AmmoDefinition;
 import io.github.trini3.tff.data.GunDefinition;
 import io.github.trini3.tff.data.GunState;
+import io.github.trini3.tff.data.LoadPlan;
 import io.github.trini3.tff.gun.GunItem;
 import io.github.trini3.tff.gun.GunLogic;
 import io.github.trini3.tff.gun.GunStats;
+import io.github.trini3.tff.gun.RoundNames;
 import io.github.trini3.tff.network.FireGunPayload;
 import io.github.trini3.tff.network.ReloadGunPayload;
-import io.github.trini3.tff.network.SelectAmmoPayload;
+import io.github.trini3.tff.network.SetLoadPlanPayload;
 import io.github.trini3.tff.registry.TffComponents;
-import io.github.trini3.tff.registry.TffRegistries;
 import java.util.Objects;
 import java.util.Optional;
 import net.minecraft.client.player.LocalPlayer;
@@ -38,8 +38,8 @@ import org.jspecify.annotations.Nullable;
  *       than we expected (it ran out of rounds to load), ours closes up too</li>
  *   <li>manual actions: whether a spent case is in the chamber follows our own prediction, and
  *       the server's state again once it has had {@link #CONFIRM_TICKS} to catch up</li>
- *   <li>ammo selection: the type we asked for counts as selected until the server's state shows
- *       it, or {@link #CONFIRM_TICKS} pass</li>
+ *   <li>load plans: the plan we asked for counts as the gun's until the server's state shows it,
+ *       or {@link #CONFIRM_TICKS} pass</li>
  * </ul>
  * Animation times use {@link ClientClock}, so they never jump when the server corrects the
  * world time. Only the main-hand gun is tracked; switching slots resets everything.
@@ -81,8 +81,9 @@ public final class LocalGun {
 	private static float cancelProgress;
 	private static int cancelStep;
 
-	private static @Nullable ResourceKey<AmmoDefinition> pendingAmmo;
-	private static long pendingAmmoTick = NEVER;
+	private static @Nullable LoadPlan pendingPlan;
+	private static @Nullable LoadPlan pendingCustomPlan;
+	private static long pendingPlanTick = NEVER;
 
 	private static boolean spent;
 	private static boolean cycling;
@@ -115,8 +116,9 @@ public final class LocalGun {
 		lastReloadStep = Integer.MIN_VALUE;
 		lastReloadEndTick = NEVER;
 		cancelTime = Double.NEGATIVE_INFINITY;
-		pendingAmmo = null;
-		pendingAmmoTick = NEVER;
+		pendingPlan = null;
+		pendingCustomPlan = null;
+		pendingPlanTick = NEVER;
 		spent = false;
 		cycling = false;
 		lastActionTick = NEVER;
@@ -210,29 +212,57 @@ public final class LocalGun {
 			// Our last shot, bolt work or reload has had time to land: show the server's chamber.
 			spent = state.spent() && gun.manualAction();
 		}
-		if (pendingAmmo != null && (state.selectedAmmo().equals(Optional.of(pendingAmmo)) || now - pendingAmmoTick > CONFIRM_TICKS)) {
-			pendingAmmo = null;
+		if (pendingPlan != null && (state.plan().equals(pendingPlan) || now - pendingPlanTick > CONFIRM_TICKS)) {
+			pendingPlan = null;
+			pendingCustomPlan = null;
 		}
 		server = state;
 	}
 
-	/** {@code state} with the ammo type we asked for selected, if the server hasn't shown it yet. */
-	private static GunState withPendingAmmo(GunState state) {
-		return pendingAmmo == null ? state : state.withSelectedAmmo(Optional.of(pendingAmmo));
+	/** {@code state} with the load plan we asked for, if the server hasn't shown it yet. */
+	public static GunState withPendingPlan(GunState state) {
+		if (pendingPlan == null) {
+			return state;
+		}
+		GunState pending = state.withPlan(pendingPlan);
+		return pendingCustomPlan == null ? pending : pending.withCustomPlan(pendingCustomPlan);
 	}
 
 	/**
-	 * Moves on to the next ammo type the gun takes (see {@link GunLogic#nextAmmo}) for the next
-	 * reloads, shows which one above the hotbar, and tells the server.
+	 * Moves on to the next load plan (see {@link GunLogic#nextPlan}): the next kind of round, or
+	 * ready-made or custom load, for the next reloads.
 	 */
 	public static void switchAmmo(LocalPlayer player, ItemStack stack, GunDefinition gun) {
-		ResourceKey<AmmoDefinition> next = GunLogic.nextAmmo(player, gun, withPendingAmmo(GunItem.state(stack)), player.registryAccess());
-		pendingAmmo = next;
-		pendingAmmoTick = ClientClock.ticks();
-		TffClientPlatform.INSTANCE.sendToServer(new SelectAmmoPayload(next));
-		TffRegistries.ammo(player.registryAccess(), next).ifPresent(ammo -> player.sendOverlayMessage(player.hasInfiniteMaterials()
-			? Component.translatable("message.tff.ammo_selected", GunItem.ammoName(ammo))
-			: Component.translatable("message.tff.ammo_selected.count", GunItem.ammoName(ammo), GunLogic.countAmmo(player, ammo))));
+		setPlan(player, gun, GunLogic.nextPlan(player, gun, withPendingPlan(GunItem.state(stack)), player.registryAccess()), false);
+	}
+
+	/**
+	 * Sets the load plan of the main-hand gun: shows it above the hotbar and tells the server.
+	 *
+	 * @param custom whether the plan is the player's own, from the load plan screen
+	 */
+	public static void setPlan(LocalPlayer player, GunDefinition gun, LoadPlan plan, boolean custom) {
+		Optional<LoadPlan> checked = GunLogic.checkPlan(gun, plan, player.registryAccess());
+		if (checked.isEmpty()) {
+			return;
+		}
+		pendingPlan = checked.get();
+		if (custom) {
+			pendingCustomPlan = checked.get();
+		}
+		pendingPlanTick = ClientClock.ticks();
+		TffClientPlatform.INSTANCE.sendToServer(new SetLoadPlanPayload(checked.get(), custom));
+		player.sendOverlayMessage(planMessage(player, gun, checked.get()));
+	}
+
+	/** "Loading" and the plan's name; for one kind of round, also how many of it the player has. */
+	private static Component planMessage(LocalPlayer player, GunDefinition gun, LoadPlan plan) {
+		Component name = RoundNames.planName(player.registryAccess(), gun, plan);
+		if (plan.size() == 1 && !player.hasInfiniteMaterials()) {
+			int count = GunLogic.countRounds(player, player.registryAccess(), plan.rounds().getFirst());
+			return Component.translatable("message.tff.ammo_selected.count", name, count);
+		}
+		return Component.translatable("message.tff.ammo_selected", name);
 	}
 
 	/** Orders reload steps as they happen: the first, each further round, then the end step. */
@@ -412,7 +442,7 @@ public final class LocalGun {
 			return false;
 		}
 		int rounds = rounds(gun);
-		GunState predicted = withPendingAmmo(server).withoutReload().withoutCycle().withRounds(rounds, server.ammo()).withCapacity(gun.capacity());
+		GunState predicted = withPendingPlan(server).withoutReload().withoutCycle().withRounds(rounds, server.ammo()).withCapacity(gun.capacity());
 		if (GunLogic.checkReload(player, gun, predicted, player.registryAccess()) != GunLogic.ReloadResult.STARTED) {
 			return false;
 		}

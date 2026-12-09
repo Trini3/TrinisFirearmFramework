@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Draws the 7.62x54R rounds' inventory icons, 16x16 sprites: the ball round
-(mosin:item/762x54r_round) and the tracer round (mosin:item/762x54r_tracer_round), whose bullet
-tip is painted green like the Soviet T-46 tracer's.
+(mosin:item/762x54r_round) and the tracer round in two layers, the round without its bullet tip
+(mosin:item/762x54r_tracer_round) and the tip alone in grey (mosin:item/762x54r_tracer_round_tip).
+The item model tints the tip with the round's tracer colour (a minecraft:dye tint, so dyed rounds
+show their colour), where a real Soviet T-46 tracer has a green tip whatever it burns.
 
 The round lies on the diagonal like vanilla's arrow: rim at the bottom left, bullet at the top
 right. It is drawn from a little shape description (distance along and across the diagonal) and
@@ -18,8 +20,8 @@ TEXTURES = pathlib.Path(__file__).resolve().parents[2] / "common/src/main/resour
 
 BRASS = [(122, 82, 26), (176, 128, 44), (212, 162, 66), (238, 204, 120)]  # dark to light
 COPPER = [(112, 54, 30), (160, 84, 46), (196, 112, 64), (226, 152, 102)]
-TIP_GREEN = [(28, 72, 30), (44, 104, 44), (62, 136, 58), (98, 172, 88)]  # the tracer's painted tip
-TIP_START = 12.5  # where the paint starts along the round, in pixels
+TIP_GREY = [(140, 140, 140), (190, 190, 190), (228, 228, 228), (255, 255, 255)]  # tinted in game
+TIP_START = 11.2  # where the paint starts along the round, in pixels
 OUTLINE = (58, 38, 14)
 
 # (start, end, half width at start, half width at end, palette) along the round, in pixels.
@@ -32,12 +34,14 @@ SHAPE = [
 ]
 
 
-def draw(tip=None):
+def draw(layer="ball"):
+    """layer: "ball" (the whole ball round), "body" (a tracer round without its tip) or "tip"."""
     img = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
     start = (1.9, 14.1)  # rim end, in image pixels (y down)
     along = (1 / math.sqrt(2), -1 / math.sqrt(2))
     across = (1 / math.sqrt(2), 1 / math.sqrt(2))
     filled = {}
+    tip_pixels = set()
     for x in range(16):
         for y in range(16):
             cx, cy = x + 0.5 - start[0], y + 0.5 - start[1]
@@ -49,15 +53,19 @@ def draw(tip=None):
                     if abs(v) <= w:
                         # Light from the top left: negative v is the upper side.
                         t = (-v / max(w, 0.01) + 1) / 2
-                        if tip is not None and palette is COPPER and u >= TIP_START:
-                            palette = tip
+                        if layer != "ball" and palette is COPPER and u >= TIP_START:
+                            palette = TIP_GREY
+                            tip_pixels.add((x, y))
                         shade = palette[min(3, int(t * 3.999))]
                         if palette is BRASS and u < 1.1:
                             shade = palette[max(0, min(3, int(t * 3.999)) - 1)]
                         filled[(x, y)] = shade
                     break
     for (x, y), colour in filled.items():
-        img.putpixel((x, y), colour + (255,))
+        if (layer == "tip") == ((x, y) in tip_pixels):
+            img.putpixel((x, y), colour + (255,))
+    if layer == "tip":
+        return img
     # A dark outline where the round meets empty pixels below and to the right reads better on slots.
     for (x, y) in list(filled):
         for dx, dy in ((1, 0), (0, 1), (1, 1)):
@@ -69,9 +77,9 @@ def draw(tip=None):
 
 def main():
     TEXTURES.mkdir(parents=True, exist_ok=True)
-    for name, tip in (("762x54r_round", None), ("762x54r_tracer_round", TIP_GREEN)):
+    for name, layer in (("762x54r_round", "ball"), ("762x54r_tracer_round", "body"), ("762x54r_tracer_round_tip", "tip")):
         out = TEXTURES / f"{name}.png"
-        draw(tip).save(out)
+        draw(layer).save(out)
         print(out)
 
 

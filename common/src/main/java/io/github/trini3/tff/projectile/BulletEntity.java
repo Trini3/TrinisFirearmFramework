@@ -50,6 +50,9 @@ import org.jspecify.annotations.Nullable;
 public class BulletEntity extends Projectile {
 	private static final EntityDataAccessor<String> DATA_AMMO = SynchedEntityData.defineId(BulletEntity.class, EntityDataSerializers.STRING);
 	private static final EntityDataAccessor<Vector3fc> DATA_ORIGIN = SynchedEntityData.defineId(BulletEntity.class, EntityDataSerializers.VECTOR3);
+	/** The round's own tracer colour as {@code 0xRRGGBB}, or {@link #OWN_COLOR} for the ammo's colour. */
+	private static final EntityDataAccessor<Integer> DATA_COLOR = SynchedEntityData.defineId(BulletEntity.class, EntityDataSerializers.INT);
+	private static final int OWN_COLOR = -1;
 
 	private ProjectileBehavior behavior = ProjectileBehavior.BULLET;
 	private float damage = 4f;
@@ -62,6 +65,8 @@ public class BulletEntity extends Projectile {
 	private int pierceLeft;
 	private Vec3 origin = Vec3.ZERO;
 	private final IntSet hitEntities = new IntOpenHashSet(2);
+	/** The ammo's tracer look, and {@link #tracer} that look in the round's own colour. */
+	private AmmoDefinition.@Nullable Tracer ammoTracer;
 	private AmmoDefinition.@Nullable Tracer tracer;
 	/** Client: the tick this bullet hit a block (or an entity it could not pierce), or -1 while in flight. */
 	private int impactTick = -1;
@@ -97,7 +102,30 @@ public class BulletEntity extends Projectile {
 		this.drag = ammo.drag();
 		this.lifetime = ammo.lifetime();
 		this.pierceLeft = ammo.pierce();
-		this.tracer = ammo.tracer().orElse(null);
+		this.ammoTracer = ammo.tracer().orElse(null);
+		this.refreshTracer();
+	}
+
+	/**
+	 * Makes a tracer burn in {@code color} ({@code 0xRRGGBB}) instead of its ammo's colour (server
+	 * side, before the bullet is added to the level). Plain bullets ignore it.
+	 *
+	 * @param color the round's colour, or empty for the ammo's own
+	 */
+	public void setTracerColor(Optional<Integer> color) {
+		this.entityData.set(DATA_COLOR, color.map(rgb -> rgb & 0xFFFFFF).orElse(OWN_COLOR));
+		this.refreshTracer();
+	}
+
+	/** The round's own tracer colour ({@code 0xRRGGBB}), or empty when it burns in its ammo's colour. */
+	public Optional<Integer> tracerColor() {
+		int color = this.entityData.get(DATA_COLOR);
+		return color == OWN_COLOR ? Optional.empty() : Optional.of(color);
+	}
+
+	private void refreshTracer() {
+		int color = this.entityData.get(DATA_COLOR);
+		this.tracer = this.ammoTracer == null || color == OWN_COLOR ? this.ammoTracer : this.ammoTracer.withColor(color);
 	}
 
 	@Override
@@ -109,6 +137,9 @@ public class BulletEntity extends Projectile {
 		if (this.level().isClientSide() && DATA_ORIGIN.equals(accessor)) {
 			this.origin = new Vec3(this.entityData.get(DATA_ORIGIN));
 		}
+		if (this.level().isClientSide() && DATA_COLOR.equals(accessor)) {
+			this.refreshTracer();
+		}
 	}
 
 	/** The ammo this bullet was fired as (on both sides), or empty for a bullet that was never {@linkplain #configure configured}. */
@@ -117,7 +148,10 @@ public class BulletEntity extends Projectile {
 		return id.isEmpty() ? Optional.empty() : Optional.ofNullable(Identifier.tryParse(id)).map(parsed -> ResourceKey.create(TffRegistries.AMMO, parsed));
 	}
 
-	/** The tracer look of this bullet's ammo, or empty for a plain bullet (or a client that doesn't know the ammo). */
+	/**
+	 * The tracer look of this bullet: its ammo's, in the round's own colour if it has one. Empty for
+	 * a plain bullet (or a client that doesn't know the ammo).
+	 */
 	public Optional<AmmoDefinition.Tracer> tracer() {
 		return Optional.ofNullable(this.tracer);
 	}
@@ -340,6 +374,7 @@ public class BulletEntity extends Projectile {
 	protected void defineSynchedData(SynchedEntityData.Builder builder) {
 		builder.define(DATA_AMMO, "");
 		builder.define(DATA_ORIGIN, new Vector3f());
+		builder.define(DATA_COLOR, OWN_COLOR);
 	}
 
 	@Override

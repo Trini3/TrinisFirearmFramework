@@ -10,13 +10,14 @@ import java.util.Optional;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Gun controls: left click fires (held for automatic guns), the reload key (R) reloads, the
- * switch-ammo key (N) picks which of the gun's ammo types reloads load, right click aims (vanilla
- * item use). Runs at the start of vanilla's keybind handling, so attack clicks are taken here
+ * switch-ammo key (N) goes through the kinds of round and load plans reloads can load, the load
+ * plan key (M) opens the {@link LoadPlanScreen}, right click aims (vanilla item use). Runs at the start of vanilla's keybind handling, so attack clicks are taken here
  * before vanilla turns them into block breaking or melee, and also while aiming, when vanilla would
  * throw them away.
  */
@@ -24,6 +25,7 @@ public final class GunInput {
 	public static final KeyMapping.Category CATEGORY = KeyMapping.Category.register(Tff.id("firearms"));
 	public static KeyMapping reloadKey;
 	public static KeyMapping switchAmmoKey;
+	public static KeyMapping loadPlanKey;
 
 	private GunInput() {}
 
@@ -32,6 +34,8 @@ public final class GunInput {
 			new KeyMapping("key.tff.reload", InputConstants.Type.KEYBOARD, InputConstants.KEY_R, CATEGORY));
 		switchAmmoKey = TffClientPlatform.INSTANCE.registerKeyMapping(
 			new KeyMapping("key.tff.switch_ammo", InputConstants.Type.KEYBOARD, InputConstants.KEY_N, CATEGORY));
+		loadPlanKey = TffClientPlatform.INSTANCE.registerKeyMapping(
+			new KeyMapping("key.tff.load_plan", InputConstants.Type.KEYBOARD, InputConstants.KEY_M, CATEGORY));
 	}
 
 	public static boolean holdsGun(@Nullable LocalPlayer player) {
@@ -52,6 +56,16 @@ public final class GunInput {
 		GunDefinition gun = maybeGun.get();
 		while (switchAmmoKey.consumeClick()) {
 			LocalGun.switchAmmo(player, stack, gun);
+		}
+		if (loadPlanKey.consumeClick()) {
+			while (loadPlanKey.consumeClick()) {
+				// One screen, however often the key was pressed this tick.
+			}
+			if (LoadPlanScreen.hasChoices(player, stack, gun)) {
+				mc.gui.setScreen(new LoadPlanScreen(player, stack, gun));
+				return;
+			}
+			player.sendOverlayMessage(Component.translatable("message.tff.one_kind", stack.getHoverName()));
 		}
 		while (reloadKey.consumeClick()) {
 			LocalGun.tryReload(player, stack, gun);

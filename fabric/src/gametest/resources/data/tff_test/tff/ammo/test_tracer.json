@@ -8,6 +8,7 @@
     "length": 4,
     "size": 1.5,
     "light": 12,
-    "burn_ticks": 10
+    "burn_ticks": 10,
+    "colors": ["#4060FF", "#40FF40"]
   }
 }

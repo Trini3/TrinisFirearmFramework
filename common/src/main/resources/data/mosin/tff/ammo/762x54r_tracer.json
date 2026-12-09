@@ -11,6 +11,7 @@
   "tracer": {
     "color": "#FF4A1C",
     "length": 16,
-    "light": 9
+    "light": 9,
+    "colors": ["#3AFF4A", "#FFD83A", "#F4F6FF", "#3A6AFF"]
   }
 }

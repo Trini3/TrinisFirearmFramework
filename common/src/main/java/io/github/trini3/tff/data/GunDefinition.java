@@ -1,6 +1,7 @@
 package io.github.trini3.tff.data;
 
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.github.trini3.tff.registry.TffRegistries;
 import java.util.List;
@@ -36,6 +37,8 @@ import net.minecraft.util.StringRepresentable;
  * @param damageMultiplier   multiplies the ammo's damage
  * @param velocityMultiplier multiplies the ammo's speed
  * @param attachments        attachments this gun accepts, per slot
+ * @param loads              ready-made load plans the switch-ammo key offers (such as a tracer every
+ *                           few rounds), using only ammo types from {@code ammo}
  */
 public record GunDefinition(
 	List<ResourceKey<AmmoDefinition>> ammo,
@@ -51,9 +54,10 @@ public record GunDefinition(
 	Muzzle muzzle,
 	float damageMultiplier,
 	float velocityMultiplier,
-	Map<AttachmentSlot, List<ResourceKey<AttachmentDefinition>>> attachments
+	Map<AttachmentSlot, List<ResourceKey<AttachmentDefinition>>> attachments,
+	List<LoadPlan.Preset> loads
 ) {
-	public static final Codec<GunDefinition> CODEC = RecordCodecBuilder.create(i -> i.group(
+	public static final Codec<GunDefinition> CODEC = RecordCodecBuilder.<GunDefinition>create(i -> i.group(
 		ExtraCodecs.nonEmptyList(ResourceKey.codec(TffRegistries.AMMO).listOf()).fieldOf("ammo").forGetter(GunDefinition::ammo),
 		ExtraCodecs.intRange(1, 1024).fieldOf("capacity").forGetter(GunDefinition::capacity),
 		FireMode.CODEC.optionalFieldOf("fire_mode", FireMode.SEMI).forGetter(GunDefinition::fireMode),
@@ -68,8 +72,23 @@ public record GunDefinition(
 		ExtraCodecs.POSITIVE_FLOAT.optionalFieldOf("damage_multiplier", 1f).forGetter(GunDefinition::damageMultiplier),
 		ExtraCodecs.POSITIVE_FLOAT.optionalFieldOf("velocity_multiplier", 1f).forGetter(GunDefinition::velocityMultiplier),
 		Codec.unboundedMap(AttachmentSlot.CODEC, ResourceKey.codec(TffRegistries.ATTACHMENT).listOf())
-			.optionalFieldOf("attachments", Map.of()).forGetter(GunDefinition::attachments)
-	).apply(i, GunDefinition::new));
+			.optionalFieldOf("attachments", Map.of()).forGetter(GunDefinition::attachments),
+		LoadPlan.Preset.CODEC.listOf().optionalFieldOf("loads", List.of()).forGetter(GunDefinition::loads)
+	).apply(i, GunDefinition::new)).validate(GunDefinition::validate);
+
+	private static DataResult<GunDefinition> validate(GunDefinition gun) {
+		for (LoadPlan.Preset load : gun.loads()) {
+			for (ResourceKey<AmmoDefinition> ammo : load.plan().ammoTypes()) {
+				if (!gun.ammo().contains(ammo)) {
+					return DataResult.error(() -> "a load uses " + ammo.identifier() + ", which is not in the gun's \"ammo\" list");
+				}
+			}
+			if (load.plan().size() > gun.capacity()) {
+				return DataResult.error(() -> "a load has " + load.plan().size() + " rounds, more than the capacity of " + gun.capacity());
+			}
+		}
+		return DataResult.success(gun);
+	}
 
 	public boolean accepts(AttachmentSlot slot, ResourceKey<AttachmentDefinition> attachment) {
 		return this.attachments.getOrDefault(slot, List.of()).contains(attachment);

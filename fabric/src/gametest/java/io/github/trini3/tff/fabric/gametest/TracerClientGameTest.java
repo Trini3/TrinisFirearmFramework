@@ -12,6 +12,8 @@ import io.github.trini3.tff.config.TffConfig;
 import io.github.trini3.tff.data.AmmoDefinition;
 import io.github.trini3.tff.data.GunState;
 import io.github.trini3.tff.data.GunState.Rounds;
+import io.github.trini3.tff.data.LoadPlan;
+import io.github.trini3.tff.data.Round;
 import io.github.trini3.tff.gun.GunItem;
 import io.github.trini3.tff.platform.TffPlatform;
 import io.github.trini3.tff.projectile.BulletEntity;
@@ -84,7 +86,7 @@ public final class TracerClientGameTest implements FabricClientGameTest {
 			context.getInput().pressKey(GunInput.switchAmmoKey);
 			context.waitTicks(4);
 			context.takeScreenshot("tracer_switch");
-			check(serverState(world).selectedAmmo().equals(Optional.of(TRACER)), "The switch key did not select tracers: " + serverState(world).selectedAmmo());
+			check(serverState(world).plan().equals(LoadPlan.of(new Round(TRACER))), "The switch key did not select tracers: " + serverState(world).plan());
 
 			// R loads five tracers and leaves the ball rounds.
 			reload(context, CAPACITY);
@@ -125,12 +127,19 @@ public final class TracerClientGameTest implements FabricClientGameTest {
 			context.waitTicks(3);
 			expectRounds(world, List.of(new Rounds(TRACER, 2)), "after three tracer shots");
 
-			// Switch back to ball rounds and top up: they go in on top of the two tracers left, and
-			// the tooltip lists what fires next.
-			context.getInput().pressKey(GunInput.switchAmmoKey);
-			context.waitTicks(4);
-			context.takeScreenshot("tracer_switch_back");
-			check(serverState(world).selectedAmmo().equals(Optional.of(BALL)), "The switch key did not go back to ball rounds");
+			// The switch key goes on through the rifle's ready-made loads (a tracer every 2nd round, the
+			// last round a tracer) and back to ball rounds. Top up with ball: they go in on top of the
+			// two tracers left, and the tooltip lists what fires next.
+			Round ball = new Round(BALL);
+			Round tracer = new Round(TRACER);
+			List<LoadPlan> switches = List.of(LoadPlan.every(2, tracer, ball), new LoadPlan(List.of(ball, ball, ball, ball, tracer)), LoadPlan.of(ball));
+			List<String> shots = List.of("tracer_switch_every2", "tracer_switch_last_round", "tracer_switch_back");
+			for (int i = 0; i < switches.size(); i++) {
+				context.getInput().pressKey(GunInput.switchAmmoKey);
+				context.waitTicks(4);
+				context.takeScreenshot(shots.get(i));
+				check(serverState(world).plan().equals(switches.get(i)), "Switch " + (i + 2) + " should load " + switches.get(i) + ", got " + serverState(world).plan());
+			}
 			reload(context, CAPACITY);
 			expectRounds(world, List.of(new Rounds(TRACER, 2), new Rounds(BALL, 3)), "after topping up with ball rounds");
 			tooltip(context, "tracer_tooltip");
@@ -232,7 +241,7 @@ public final class TracerClientGameTest implements FabricClientGameTest {
 	 * Freezes the world, fires, waits for the tracer to show up, then steps the world a tick at a
 	 * time with a screenshot after each step, and unfreezes it.
 	 */
-	private static void frozenShot(ClientGameTestContext context, TestSingleplayerContext world, String name, int steps) {
+	static void frozenShot(ClientGameTestContext context, TestSingleplayerContext world, String name, int steps) {
 		world.getServer().runCommand("tick freeze");
 		context.waitTicks(2);
 		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
@@ -259,7 +268,7 @@ public final class TracerClientGameTest implements FabricClientGameTest {
 	}
 
 	/** Opens the inventory with the cursor over the rifle in the first hotbar slot. */
-	private static void tooltip(ClientGameTestContext context, String name) {
+	static void tooltip(ClientGameTestContext context, String name) {
 		context.getInput().pressKey(options -> options.keyInventory);
 		context.waitFor(mc -> mc.gui.screen() instanceof InventoryScreen, 40);
 		double[] cursor = context.computeOnClient(mc -> {
@@ -278,43 +287,43 @@ public final class TracerClientGameTest implements FabricClientGameTest {
 	}
 
 	/** Teleports the player (feet at {@code feet}) and turns them to look along {@code yRot}, {@code xRot}. */
-	private static void standAt(ClientGameTestContext context, TestSingleplayerContext world, Vec3 feet, float yRot, float xRot) {
+	static void standAt(ClientGameTestContext context, TestSingleplayerContext world, Vec3 feet, float yRot, float xRot) {
 		world.getServer().runCommand(String.format(Locale.ROOT, "tp @a %.3f %.3f %.3f %.1f %.1f", feet.x, feet.y, feet.z, yRot, xRot));
 		context.waitTicks(3);
 		context.getInput().lookAt(yRot, xRot);
 		context.waitTicks(3);
 	}
 
-	private static List<BulletEntity> tracers(Minecraft mc) {
+	static List<BulletEntity> tracers(Minecraft mc) {
 		return mc.level.getEntitiesOfClass(BulletEntity.class, mc.player.getBoundingBox().inflate(256), b -> b.tracer().isPresent());
 	}
 
-	private static @Nullable BulletEntity newestTracer(Minecraft mc) {
+	static @Nullable BulletEntity newestTracer(Minecraft mc) {
 		return tracers(mc).stream().max(Comparator.comparingInt(Entity::getId)).orElse(null);
 	}
 
-	private static int count(ClientGameTestContext context, Item item) {
+	static int count(ClientGameTestContext context, Item item) {
 		return context.computeOnClient(mc -> mc.player.getInventory().countItem(item));
 	}
 
-	private static GunState serverState(TestSingleplayerContext world) {
+	static GunState serverState(TestSingleplayerContext world) {
 		return world.getServer().computeOnServer(server -> GunItem.state(player(server).getMainHandItem()));
 	}
 
-	private static void expectRounds(TestSingleplayerContext world, List<Rounds> expected, String when) {
+	static void expectRounds(TestSingleplayerContext world, List<Rounds> expected, String when) {
 		List<Rounds> loaded = serverState(world).loaded();
 		check(loaded.equals(expected), "Expected " + expected + " loaded " + when + ", got " + loaded);
 	}
 
 	/** Clicks to work the bolt and waits until it is done. */
-	private static void workBolt(ClientGameTestContext context) {
+	static void workBolt(ClientGameTestContext context) {
 		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
 		context.waitTicks(CYCLE + 6);
 		check(!context.computeOnClient(mc -> LocalGun.isSpent()), "The bolt should be worked");
 	}
 
 	/** Reloads with the R key until the rifle holds {@code rounds}, and waits for the bolt to close. */
-	private static void reload(ClientGameTestContext context, int rounds) {
+	static void reload(ClientGameTestContext context, int rounds) {
 		int loaded = context.computeOnClient(mc -> GunItem.state(mc.player.getMainHandItem()).rounds());
 		context.getInput().pressKey(GunInput.reloadKey);
 		context.waitTicks(RELOAD_FIRST + (rounds - loaded - 1) * RELOAD_ROUND + RELOAD_END + 10);
@@ -322,11 +331,11 @@ public final class TracerClientGameTest implements FabricClientGameTest {
 		check(now == rounds, "Expected " + rounds + " rounds after reloading, got " + now);
 	}
 
-	private static ServerPlayer player(MinecraftServer server) {
+	static ServerPlayer player(MinecraftServer server) {
 		return server.getPlayerList().getPlayers().getFirst();
 	}
 
-	private static void check(boolean condition, String message) {
+	static void check(boolean condition, String message) {
 		if (!condition) {
 			throw new AssertionError(message);
 		}

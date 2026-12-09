@@ -6,17 +6,24 @@ import io.github.trini3.tff.api.TffApi;
 import io.github.trini3.tff.data.AmmoDefinition;
 import io.github.trini3.tff.data.GunDefinition;
 import io.github.trini3.tff.data.GunState;
+import io.github.trini3.tff.data.LoadPlan;
+import io.github.trini3.tff.data.Round;
 import io.github.trini3.tff.data.SoundCue;
 import io.github.trini3.tff.projectile.BulletEntity;
 import io.github.trini3.tff.registry.TffEntities;
 import io.github.trini3.tff.registry.TffRegistries;
 import io.netty.buffer.ByteBuf;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.IntFunction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.ResourceKey;
@@ -31,6 +38,7 @@ import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.DyedItemColor;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 
@@ -162,8 +170,8 @@ public final class GunLogic {
 		if (click == Click.CYCLE) {
 			return FireResult.NOTHING;
 		}
-		Optional<ResourceKey<AmmoDefinition>> ammoKey = state.ammo();
-		Optional<AmmoDefinition> ammo = ammoKey.flatMap(key -> TffRegistries.ammo(level.registryAccess(), key));
+		Optional<Round> round = state.round();
+		Optional<AmmoDefinition> ammo = round.flatMap(top -> TffRegistries.ammo(level.registryAccess(), top.ammo()));
 		if (state.rounds() <= 0 || ammo.isEmpty()) {
 			// Remember the click so an empty gun clicks at the fire rate, not every tick.
 			GunItem.setState(stack, state.withDryFire(now));
@@ -175,13 +183,13 @@ public final class GunLogic {
 		// Firing interrupts a per-round reload and always clears reload timing. A manual action
 		// keeps the case until the shooter works it.
 		GunItem.setState(stack, state.withShot(now, gun.manualAction()));
-		spawnProjectiles(level, player, stack, gun, ammoKey.get(), ammo.get(), yRot, xRot, aiming);
+		spawnProjectiles(level, player, stack, gun, round.get(), ammo.get(), yRot, xRot, aiming);
 		gun.sounds().fire().ifPresent(sound -> playToOthers(level, player, sound, 1f, 1f));
 		muzzleSmokeForOthers(level, player, gun, yRot, xRot, aiming);
 		return FireResult.FIRED;
 	}
 
-	private static void spawnProjectiles(ServerLevel level, Player player, ItemStack stack, GunDefinition gun, ResourceKey<AmmoDefinition> key,
+	private static void spawnProjectiles(ServerLevel level, Player player, ItemStack stack, GunDefinition gun, Round round,
 										 AmmoDefinition ammo, float yRot, float xRot, boolean aiming) {
 		ProjectileBehavior behavior = TffApi.projectileBehavior(ammo.behavior()).orElseGet(() -> {
 			Tff.LOGGER.warn("Unknown projectile behavior {}, using tff:bullet", ammo.behavior());
@@ -197,7 +205,7 @@ public final class GunLogic {
 		if (pattern.isEmpty()) {
 			// No pattern: every pellet lands somewhere random inside the spread.
 			for (int i = 0; i < ammo.pellets(); i++) {
-				spawnBullet(level, player, gun, key, ammo, behavior, origin, GunMath.spread(aim, spread, random.nextDouble(), random.nextDouble()), speed);
+				spawnBullet(level, player, gun, round, ammo, behavior, origin, GunMath.spread(aim, spread, random.nextDouble(), random.nextDouble()), speed);
 			}
 			return;
 		}
@@ -206,16 +214,17 @@ public final class GunLogic {
 		Vec3 right = GunMath.viewRight(yRot);
 		Vec3 up = GunMath.viewUp(xRot, yRot);
 		for (Vec2 point : pattern) {
-			spawnBullet(level, player, gun, key, ammo, behavior, origin, GunMath.offset(centre, right, up, point.x, point.y), speed);
+			spawnBullet(level, player, gun, round, ammo, behavior, origin, GunMath.offset(centre, right, up, point.x, point.y), speed);
 		}
 	}
 
-	private static void spawnBullet(ServerLevel level, Player player, GunDefinition gun, ResourceKey<AmmoDefinition> key, AmmoDefinition ammo,
+	private static void spawnBullet(ServerLevel level, Player player, GunDefinition gun, Round round, AmmoDefinition ammo,
 									ProjectileBehavior behavior, Vec3 origin, Vec3 dir, float speed) {
 		// Tracers are their own entity type: clients draw them, and track them from further away.
 		BulletEntity bullet = new BulletEntity(ammo.tracer().isPresent() ? TffEntities.TRACER.get() : TffEntities.BULLET.get(), level);
 		bullet.setOwner(player);
-		bullet.configure(key, ammo, behavior, gun.damageMultiplier(), origin);
+		bullet.configure(round.ammo(), ammo, behavior, gun.damageMultiplier(), origin);
+		bullet.setTracerColor(round.color());
 		// The bullet's position is where its hit test starts, so start it exactly at the eye: the
 		// pellets then fly along the crosshair line.
 		bullet.setPos(origin);
@@ -339,14 +348,8 @@ public final class GunLogic {
 			return;
 		}
 		boolean perRound = gun.reload().mode() == GunDefinition.ReloadMode.PER_ROUND;
-		GunState next = state;
-		int loaded = 0;
-		Optional<AmmoMatch> match = findAmmo(player, gun, state, level.registryAccess());
-		if (match.isPresent()) {
-			AmmoMatch ammo = match.get();
-			loaded = ammo.take(perRound ? 1 : gun.capacity() - state.rounds());
-			next = state.withRoundsLoaded(ammo.key(), loaded);
-		}
+		GunState next = loadRounds(player, gun, state, perRound ? 1 : gun.capacity() - state.rounds(), level.registryAccess());
+		int loaded = next.rounds() - state.rounds();
 		if (perRound && loaded > 0 && next.rounds() < gun.capacity() && findAmmo(player, gun, next, level.registryAccess()).isPresent()) {
 			GunItem.setState(stack, next.withReload(now, now + gun.reload().roundTicks(), state.reloadStep() + 1));
 			playCues(level, player, gun.reload().roundSounds(), 0);
@@ -364,76 +367,234 @@ public final class GunLogic {
 	}
 
 	/**
-	 * An ammo type the player can load, and the stack it comes from (empty for players with
-	 * infinite materials, who load for free).
+	 * Loads up to {@code count} rounds on top of what {@code state} holds, each place getting the
+	 * round the gun's load plan wants there (or what {@link #findAmmo} finds instead), taken one at
+	 * a time from the player's inventory, so one reload can load rounds from several stacks.
+	 *
+	 * @return the state with the rounds loaded (unchanged if the player had none)
 	 */
-	public record AmmoMatch(ResourceKey<AmmoDefinition> key, Optional<ItemStack> source) {
-		/** Takes up to {@code wanted} rounds and returns how many were taken. */
-		int take(int wanted) {
-			if (this.source.isEmpty()) {
-				return wanted;
+	private static GunState loadRounds(Player player, GunDefinition gun, GunState state, int count, HolderLookup.Provider registries) {
+		LoadPlan plan = planFor(gun, state.plan());
+		List<Round> loaded = new ArrayList<>(Math.max(0, count));
+		for (int position = state.rounds(); loaded.size() < count && position < gun.capacity(); position++) {
+			Optional<AmmoMatch> match = findAmmo(player, gun, plan, position, registries);
+			if (match.isEmpty()) {
+				break;
 			}
-			ItemStack from = this.source.get();
-			int taken = Math.min(wanted, from.getCount());
-			from.shrink(taken);
-			return taken;
+			match.get().take();
+			loaded.add(match.get().round());
 		}
+		return state.withRoundsLoaded(loaded);
 	}
 
 	/**
-	 * Finds ammo for a reload: the ammo type the player selected if they have some, else the first
-	 * type, in the definition's order, found in the inventory. Rounds of any type go on top of what
-	 * is already loaded. Players with infinite materials (creative) load the selected type, or else
-	 * the first type, for free.
+	 * A kind of round the player can load, and the stack it comes from (empty for players with
+	 * infinite materials, who load for free).
 	 */
-	public static Optional<AmmoMatch> findAmmo(Player player, GunDefinition gun, GunState state, HolderLookup.Provider registries) {
-		Optional<ResourceKey<AmmoDefinition>> selected = selectedAmmo(gun, state);
-		if (player.hasInfiniteMaterials() && selected.isPresent()) {
-			return Optional.of(new AmmoMatch(selected.get(), Optional.empty()));
+	public record AmmoMatch(Round round, Optional<ItemStack> source) {
+		public ResourceKey<AmmoDefinition> key() {
+			return this.round.ammo();
 		}
-		for (ResourceKey<AmmoDefinition> key : reloadOrder(gun, selected)) {
-			Optional<ItemStack> source = TffRegistries.ammo(registries, key).flatMap(ammo -> findStack(player.getInventory(), ammo));
-			if (source.isPresent()) {
-				return Optional.of(new AmmoMatch(key, player.hasInfiniteMaterials() ? Optional.empty() : source));
+
+		/** Takes one round from the stack. */
+		void take() {
+			this.source.ifPresent(from -> from.shrink(1));
+		}
+	}
+
+	/** Finds the round the next reload step loads first (see {@link #findAmmo(Player, GunDefinition, LoadPlan, int, HolderLookup.Provider)}). */
+	public static Optional<AmmoMatch> findAmmo(Player player, GunDefinition gun, GunState state, HolderLookup.Provider registries) {
+		return findAmmo(player, gun, planFor(gun, state.plan()), state.rounds(), registries);
+	}
+
+	/**
+	 * Finds ammo for place {@code position} of the gun (0 = the bottom). The load plan says which
+	 * round goes there; when the player has none of it, the first of these that they have goes
+	 * instead, so a reload never stops while they have ammo the gun takes:
+	 * <ol>
+	 *   <li>the round the plan wants</li>
+	 *   <li>its ammo type in another colour (its own colour first)</li>
+	 *   <li>the plan's other kinds of round, in plan order</li>
+	 *   <li>their ammo types in any colour</li>
+	 *   <li>any ammo type the gun takes, in the definition's order (each in its own colour first)</li>
+	 * </ol>
+	 * Players with infinite materials (creative) load exactly what the plan wants, for free; with
+	 * the default plan they load what they carry, or else the gun's first ammo type.
+	 */
+	public static Optional<AmmoMatch> findAmmo(Player player, GunDefinition gun, LoadPlan plan, int position, HolderLookup.Provider registries) {
+		Optional<Round> wanted = plan.at(position, gun.capacity());
+		boolean free = player.hasInfiniteMaterials();
+		if (free && wanted.isPresent()) {
+			return Optional.of(new AmmoMatch(wanted.get(), Optional.empty()));
+		}
+		Optional<AmmoMatch> found = searchAmmo(player.getInventory(), gun, plan, wanted, registries);
+		if (found.isPresent()) {
+			return free ? Optional.of(new AmmoMatch(found.get().round(), Optional.empty())) : found;
+		}
+		return free ? Optional.of(new AmmoMatch(new Round(gun.ammo().getFirst()), Optional.empty())) : Optional.empty();
+	}
+
+	private static Optional<AmmoMatch> searchAmmo(Inventory inventory, GunDefinition gun, LoadPlan plan, Optional<Round> wanted,
+												  HolderLookup.Provider registries) {
+		if (wanted.isPresent()) {
+			Optional<AmmoMatch> match = findExact(inventory, wanted.get(), registries).or(() -> findAnyColor(inventory, wanted.get().ammo(), registries));
+			if (match.isPresent()) {
+				return match;
 			}
 		}
-		if (player.hasInfiniteMaterials()) {
-			return Optional.of(new AmmoMatch(gun.ammo().getFirst(), Optional.empty()));
+		for (Round kind : plan.kinds()) {
+			Optional<AmmoMatch> match = findExact(inventory, kind, registries);
+			if (match.isPresent()) {
+				return match;
+			}
+		}
+		for (ResourceKey<AmmoDefinition> key : plan.ammoTypes()) {
+			Optional<AmmoMatch> match = findAnyColor(inventory, key, registries);
+			if (match.isPresent()) {
+				return match;
+			}
+		}
+		for (ResourceKey<AmmoDefinition> key : gun.ammo()) {
+			Optional<AmmoMatch> match = findAnyColor(inventory, key, registries);
+			if (match.isPresent()) {
+				return match;
+			}
 		}
 		return Optional.empty();
 	}
 
-	/** The ammo type the player selected for {@code gun}, if the gun still takes it. */
-	public static Optional<ResourceKey<AmmoDefinition>> selectedAmmo(GunDefinition gun, GunState state) {
-		return state.selectedAmmo().filter(gun.ammo()::contains);
-	}
-
-	/** Ammo types in the order a reload tries them: the selected type first, then the definition's order. */
-	private static List<ResourceKey<AmmoDefinition>> reloadOrder(GunDefinition gun, Optional<ResourceKey<AmmoDefinition>> selected) {
-		if (selected.isEmpty()) {
-			return gun.ammo();
+	/** A stack of exactly {@code round}. */
+	private static Optional<AmmoMatch> findExact(Inventory inventory, Round round, HolderLookup.Provider registries) {
+		Optional<AmmoDefinition> ammo = TffRegistries.ammo(registries, round.ammo());
+		if (ammo.isEmpty()) {
+			return Optional.empty();
 		}
-		List<ResourceKey<AmmoDefinition>> order = new ArrayList<>(gun.ammo().size());
-		order.add(selected.get());
-		for (ResourceKey<AmmoDefinition> key : gun.ammo()) {
-			if (!key.equals(selected.get())) {
-				order.add(key);
-			}
-		}
-		return order;
-	}
-
-	private static Optional<ItemStack> findStack(Inventory inventory, AmmoDefinition ammo) {
 		for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
 			ItemStack candidate = inventory.getItem(slot);
-			if (!candidate.isEmpty() && ammo.matches(candidate)) {
-				return Optional.of(candidate);
+			if (!candidate.isEmpty() && ammo.get().matches(candidate) && roundOf(round.ammo(), ammo.get(), candidate).equals(round)) {
+				return Optional.of(new AmmoMatch(round, Optional.of(candidate)));
 			}
 		}
 		return Optional.empty();
 	}
 
-	/** Rounds of {@code ammo} in the player's inventory. */
+	/** A stack of {@code key} in its own colour, or else in any colour. */
+	private static Optional<AmmoMatch> findAnyColor(Inventory inventory, ResourceKey<AmmoDefinition> key, HolderLookup.Provider registries) {
+		Optional<AmmoMatch> own = findExact(inventory, new Round(key), registries);
+		if (own.isPresent()) {
+			return own;
+		}
+		Optional<AmmoDefinition> ammo = TffRegistries.ammo(registries, key);
+		if (ammo.isEmpty()) {
+			return Optional.empty();
+		}
+		for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+			ItemStack candidate = inventory.getItem(slot);
+			if (!candidate.isEmpty() && ammo.get().matches(candidate)) {
+				return Optional.of(new AmmoMatch(roundOf(key, ammo.get(), candidate), Optional.of(candidate)));
+			}
+		}
+		return Optional.empty();
+	}
+
+	/**
+	 * The kind of round {@code stack} holds as ammo {@code key}: tracer ammo burns in the colour of
+	 * the stack's {@code minecraft:dyed_color} component, if it has one.
+	 */
+	public static Round roundOf(ResourceKey<AmmoDefinition> key, AmmoDefinition ammo, ItemStack stack) {
+		DyedItemColor dyed = stack.get(DataComponents.DYED_COLOR);
+		return new Round(key, ownColor(ammo, dyed == null ? Optional.empty() : Optional.of(dyed.rgb())));
+	}
+
+	/**
+	 * {@code color} as the colour of a round of {@code ammo}: only tracer ammo has colours, and the
+	 * ammo's own colour counts as none, so equal rounds compare equal.
+	 */
+	public static Optional<Integer> ownColor(AmmoDefinition ammo, Optional<Integer> color) {
+		if (ammo.tracer().isEmpty()) {
+			return Optional.empty();
+		}
+		int own = ammo.tracer().get().rgb();
+		return color.map(rgb -> rgb & 0xFFFFFF).filter(rgb -> rgb != own);
+	}
+
+	/** An item stack of {@code round} (the ammo's item, coloured), for icons; empty if the ammo is unknown. */
+	public static ItemStack stackOf(HolderLookup.Provider registries, Round round) {
+		return TffRegistries.ammo(registries, round.ammo()).map(ammo -> {
+			ItemStack stack = new ItemStack(ammo.item());
+			round.color().ifPresent(rgb -> stack.set(DataComponents.DYED_COLOR, new DyedItemColor(rgb)));
+			return stack;
+		}).orElse(ItemStack.EMPTY);
+	}
+
+	/**
+	 * {@code plan} as far as {@code gun} still takes its rounds: rounds of ammo types the gun no
+	 * longer takes (a datapack changed it) are left out, and a plan left with none is the default.
+	 */
+	public static LoadPlan planFor(GunDefinition gun, LoadPlan plan) {
+		for (Round round : plan.rounds()) {
+			if (!gun.ammo().contains(round.ammo())) {
+				return new LoadPlan(plan.rounds().stream().filter(r -> gun.ammo().contains(r.ammo())).toList());
+			}
+		}
+		return plan;
+	}
+
+	/**
+	 * {@code plan} checked for {@code gun}, as the shooter's client sent it: every round must be of
+	 * an ammo type the gun takes, and the plan no longer than the gun holds. Colours are tidied
+	 * (see {@link #ownColor}) and a plan that repeats itself is shortened.
+	 *
+	 * @return the plan to use, or empty if the gun can't use it
+	 */
+	public static Optional<LoadPlan> checkPlan(GunDefinition gun, LoadPlan plan, HolderLookup.Provider registries) {
+		if (plan.size() > gun.capacity()) {
+			return Optional.empty();
+		}
+		List<Round> rounds = new ArrayList<>(plan.size());
+		for (Round round : plan.rounds()) {
+			Optional<AmmoDefinition> ammo = TffRegistries.ammo(registries, round.ammo());
+			if (!gun.ammo().contains(round.ammo()) || ammo.isEmpty()) {
+				return Optional.empty();
+			}
+			rounds.add(round.withColor(ownColor(ammo.get(), round.color())));
+		}
+		return Optional.of(new LoadPlan(rounds).simplified());
+	}
+
+	/**
+	 * Sets the load plan of the main-hand gun. Rounds already loaded stay; a round-by-round reload
+	 * under way loads the rest by the new plan.
+	 *
+	 * @param custom whether the plan is the shooter's own, from the load plan screen: it is then
+	 *               also kept as the gun's {@linkplain GunState#customPlan() custom plan}
+	 * @return whether the gun can use the plan (nothing changes if not)
+	 */
+	public static boolean setLoadPlan(Player player, LoadPlan plan, boolean custom) {
+		if (!(player.level() instanceof ServerLevel level)) {
+			return false;
+		}
+		ItemStack stack = player.getMainHandItem();
+		Optional<GunDefinition> gun = GunItem.isGun(stack) ? GunItem.definition(stack, level.registryAccess()) : Optional.empty();
+		if (gun.isEmpty() || player.isSpectator()) {
+			return false;
+		}
+		Optional<LoadPlan> checked = checkPlan(gun.get(), plan, level.registryAccess());
+		if (checked.isEmpty()) {
+			return false;
+		}
+		GunState state = GunItem.state(stack);
+		GunState next = state.withPlan(checked.get());
+		if (custom) {
+			next = next.withCustomPlan(checked.get());
+		}
+		if (!next.equals(state)) {
+			GunItem.setState(stack, next);
+		}
+		return true;
+	}
+
+	/** Rounds of {@code ammo} in the player's inventory, in any colour. */
 	public static int countAmmo(Player player, AmmoDefinition ammo) {
 		Inventory inventory = player.getInventory();
 		int count = 0;
@@ -446,51 +607,118 @@ public final class GunLogic {
 		return count;
 	}
 
-	/**
-	 * The ammo type the switch-ammo key moves to: the next one after the one reloads load now, in
-	 * the definition's order, skipping types the player has none of. Players with none of any type,
-	 * or with infinite materials, go through every type the gun takes.
-	 */
-	public static ResourceKey<AmmoDefinition> nextAmmo(Player player, GunDefinition gun, GunState state, HolderLookup.Provider registries) {
-		List<ResourceKey<AmmoDefinition>> types = gun.ammo();
-		ResourceKey<AmmoDefinition> current = selectedAmmo(gun, state)
-			.or(() -> findAmmo(player, gun, state, registries).map(AmmoMatch::key))
-			.orElse(types.getFirst());
-		boolean anyAtHand = !player.hasInfiniteMaterials() && types.stream().anyMatch(key -> atHand(player, registries, key));
-		int from = Math.max(0, types.indexOf(current));
-		for (int step = 1; step <= types.size(); step++) {
-			ResourceKey<AmmoDefinition> candidate = types.get((from + step) % types.size());
-			if (TffRegistries.ammo(registries, candidate).isPresent() && (!anyAtHand || atHand(player, registries, candidate))) {
-				return candidate;
+	/** Rounds of exactly {@code round} (ammo type and colour) in the player's inventory. */
+	public static int countRounds(Player player, HolderLookup.Provider registries, Round round) {
+		Optional<AmmoDefinition> ammo = TffRegistries.ammo(registries, round.ammo());
+		if (ammo.isEmpty()) {
+			return 0;
+		}
+		Inventory inventory = player.getInventory();
+		int count = 0;
+		for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+			ItemStack candidate = inventory.getItem(slot);
+			if (!candidate.isEmpty() && ammo.get().matches(candidate) && roundOf(round.ammo(), ammo.get(), candidate).equals(round)) {
+				count += candidate.getCount();
 			}
 		}
-		return current;
-	}
-
-	private static boolean atHand(Player player, HolderLookup.Provider registries, ResourceKey<AmmoDefinition> key) {
-		return TffRegistries.ammo(registries, key).flatMap(ammo -> findStack(player.getInventory(), ammo)).isPresent();
+		return count;
 	}
 
 	/**
-	 * Selects the ammo type reloads of the main-hand gun load first. Rounds already loaded stay;
-	 * a round-by-round reload under way switches for the rounds still to come.
-	 *
-	 * @return whether the gun takes {@code ammo} (nothing changes if not)
+	 * The kinds of round the player carries that {@code gun} takes: each ammo type in the
+	 * definition's order, its own colour first, then its other colours in inventory order.
 	 */
-	public static boolean selectAmmo(Player player, ResourceKey<AmmoDefinition> ammo) {
-		if (!(player.level() instanceof ServerLevel level)) {
-			return false;
+	public static List<Round> kindsAtHand(Player player, GunDefinition gun, HolderLookup.Provider registries) {
+		Inventory inventory = player.getInventory();
+		List<Round> kinds = new ArrayList<>();
+		for (ResourceKey<AmmoDefinition> key : gun.ammo()) {
+			Optional<AmmoDefinition> ammo = TffRegistries.ammo(registries, key);
+			if (ammo.isEmpty()) {
+				continue;
+			}
+			List<Round> ofType = new ArrayList<>();
+			for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+				ItemStack candidate = inventory.getItem(slot);
+				if (!candidate.isEmpty() && ammo.get().matches(candidate)) {
+					Round round = roundOf(key, ammo.get(), candidate);
+					if (!ofType.contains(round)) {
+						ofType.add(round);
+					}
+				}
+			}
+			ofType.sort(Comparator.comparing(round -> round.color().isPresent()));
+			kinds.addAll(ofType);
 		}
-		ItemStack stack = player.getMainHandItem();
-		Optional<GunDefinition> gun = GunItem.isGun(stack) ? GunItem.definition(stack, level.registryAccess()) : Optional.empty();
-		if (gun.isEmpty() || !gun.get().ammo().contains(ammo) || player.isSpectator()) {
-			return false;
+		return kinds;
+	}
+
+	/**
+	 * Every kind of round {@code gun} offers: each ammo type in the definition's order, in its own
+	 * colour, then (for tracer ammo) in each of its {@linkplain AmmoDefinition.Tracer#colors() colours}.
+	 */
+	public static List<Round> allKinds(GunDefinition gun, HolderLookup.Provider registries) {
+		List<Round> kinds = new ArrayList<>();
+		for (ResourceKey<AmmoDefinition> key : gun.ammo()) {
+			Optional<AmmoDefinition> ammo = TffRegistries.ammo(registries, key);
+			if (ammo.isEmpty()) {
+				continue;
+			}
+			kinds.add(new Round(key));
+			ammo.get().tracer().ifPresent(tracer -> {
+				for (int rgb : tracer.colors()) {
+					Round round = new Round(key, ownColor(ammo.get(), Optional.of(rgb)));
+					if (!kinds.contains(round)) {
+						kinds.add(round);
+					}
+				}
+			});
 		}
-		GunState state = GunItem.state(stack);
-		if (!state.selectedAmmo().equals(Optional.of(ammo))) {
-			GunItem.setState(stack, state.withSelectedAmmo(Optional.of(ammo)));
+		return kinds;
+	}
+
+	/**
+	 * The plans the switch-ammo key goes through, in order: one plan for each kind of round the
+	 * player carries (see {@link #kindsAtHand}), then the gun's ready-made loads whose ammo types
+	 * they all carry, then the player's custom plan, if they made one. Players who carry none of the
+	 * gun's ammo, or have infinite materials, go through every kind the gun offers (see
+	 * {@link #allKinds}) and every ready-made load.
+	 */
+	public static List<LoadPlan> planOptions(Player player, GunDefinition gun, GunState state, HolderLookup.Provider registries) {
+		List<Round> atHand = player.hasInfiniteMaterials() ? List.of() : kindsAtHand(player, gun, registries);
+		boolean anyAtHand = !atHand.isEmpty();
+		Set<ResourceKey<AmmoDefinition>> typesAtHand = new HashSet<>();
+		atHand.forEach(round -> typesAtHand.add(round.ammo()));
+		Set<LoadPlan> options = new LinkedHashSet<>();
+		for (Round kind : anyAtHand ? atHand : allKinds(gun, registries)) {
+			options.add(LoadPlan.of(kind));
 		}
-		return true;
+		for (LoadPlan.Preset load : gun.loads()) {
+			if (!anyAtHand || typesAtHand.containsAll(load.plan().ammoTypes())) {
+				options.add(load.plan());
+			}
+		}
+		LoadPlan custom = planFor(gun, state.customPlan());
+		if (!custom.isDefault()) {
+			options.add(custom);
+		}
+		return List.copyOf(options);
+	}
+
+	/**
+	 * The plan the switch-ammo key moves to: the one after the gun's current plan in
+	 * {@link #planOptions}. With the default plan, the current one is the kind of round the next
+	 * reload would load.
+	 */
+	public static LoadPlan nextPlan(Player player, GunDefinition gun, GunState state, HolderLookup.Provider registries) {
+		List<LoadPlan> options = planOptions(player, gun, state, registries);
+		LoadPlan current = planFor(gun, state.plan());
+		if (current.isDefault()) {
+			current = findAmmo(player, gun, state, registries).map(match -> LoadPlan.of(match.round())).orElse(LoadPlan.DEFAULT);
+		}
+		if (options.isEmpty()) {
+			return current;
+		}
+		return options.get((options.indexOf(current) + 1) % options.size());
 	}
 
 	private static void playCues(ServerLevel level, Player player, List<SoundCue> cues, long tick) {

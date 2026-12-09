@@ -33,9 +33,10 @@ The jar lands in `fabric/build/libs/`. The in-game check with screenshots is
    TffApi.registerGun(Identifier.fromNamespaceAndPath("mymod", "rifle"));
    TffApi.registerItem(Identifier.fromNamespaceAndPath("mymod", "rifle_round"), p -> p);
    ```
-2. Data (`data/mymod/tff/`): `gun/rifle.json` (the ammo types it takes, capacity, fire rate, a manual action such as a bolt, reload
-   timing and sound cues, spread, recoil, aim zoom, sounds, muzzle smoke, accepted attachments), `ammo/<name>.json` (item, pellets or a fixed
-   pellet pattern, damage and falloff, speed, gravity, drag, behaviour, tracer glow) and optionally `attachment/<name>.json` (scopes).
+2. Data (`data/mymod/tff/`): `gun/rifle.json` (the ammo types it takes, named load plans such as "tracer every third round",
+   capacity, fire rate, a manual action such as a bolt, reload timing and sound cues, spread, recoil, aim zoom, sounds, muzzle smoke,
+   accepted attachments), `ammo/<name>.json` (item, pellets or a fixed pellet pattern, damage and falloff, speed, gravity, drag,
+   behaviour, tracer glow and the colours it comes in) and optionally `attachment/<name>.json` (scopes).
 3. Assets: the gun's parts as normal item models, an `assets/mymod/items/rifle.json` of type `tff:gun`
    listing them, and an animation file `assets/mymod/tff/animations/rifle.json` (bones, hold pose, aim,
    fire kick, bolt work, reload). See [docs/GUNS.md](docs/GUNS.md).
@@ -43,12 +44,18 @@ The jar lands in `fabric/build/libs/`. The in-game check with screenshots is
 The test guns in `io.github.trini3.tff.testgun` are complete examples: a single-shot shotgun
 (`assets/shotgun`, `data/shotgun`) and a bolt-action Mosin-Nagant that takes 7.62x54R ball and
 tracer rounds (`assets/mosin`, `data/mosin`). Tracer rounds are crafted from four ball rounds and a
-glowstone dust.
+glowstone dust. Eight tracer rounds around a dye make eight rounds that trace in that colour (green,
+yellow, orange, white, blue, cyan, purple or pink; red dye turns them back to the normal red-orange).
+The colour shows on the round's tip.
 
-Controls: left click fires, right click aims down sights, R reloads and N switches the ammo type the next
-reload loads (all rebindable under Controls > Firearms). With a bolt action, the click after each shot
-works the bolt, and a click while loading closes it on the rounds already in. Rounds go in on top of
-the ones already loaded and the last one in fires first; the gun's tooltip lists them.
+Controls: left click fires, right click aims down sights, R reloads, N switches what the next reload
+loads (each ammo type and tracer colour you carry, then the gun's preset loads) and M opens the Load
+Plan screen (all rebindable under Controls > Firearms). On that screen a gun loads one kind of round,
+a tracer every N rounds, or a custom sequence of up to 30 rounds that repeats; each round can be a
+different ammo type or tracer colour. With a bolt action, the click after each shot works the bolt,
+and a click while loading closes it on the rounds already in. A reload fills the gun so that it fires
+in the planned order, using other rounds you carry when the planned ones run out; the gun's tooltip
+lists what is loaded.
 Scopes are fitted at the Attachment Bench; the test shotgun's scope is a spyglass.
 
 ## Config

@@ -6,7 +6,9 @@ import java.util.List;
 import java.util.ServiceLoader;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.function.Supplier;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.core.Registry;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
@@ -45,8 +47,12 @@ public interface TffPlatform {
 	<T extends CustomPacketPayload> void registerServerbound(
 		CustomPacketPayload.Type<T> type, StreamCodec<? super RegistryFriendlyByteBuf, T> codec, BiConsumer<T, ServerPlayer> handler);
 
-	/** Creates a creative tab that does not clash with vanilla tab positions. */
-	CreativeModeTab createCreativeTab(Component title, Supplier<ItemStack> icon, Supplier<List<ItemStack>> items);
+	/**
+	 * Creates a creative tab that does not clash with vanilla tab positions.
+	 *
+	 * @param items the tab's items, from the registries of the world it is shown in
+	 */
+	CreativeModeTab createCreativeTab(Component title, Supplier<ItemStack> icon, Function<HolderLookup.Provider, List<ItemStack>> items);
 
 	/** Creates a menu type for a menu with no extra opening data. */
 	<T extends AbstractContainerMenu> MenuType<T> createMenuType(BiFunction<Integer, Inventory, T> factory);

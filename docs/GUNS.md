@@ -44,7 +44,7 @@ and they are synced to clients, so the shooter's client predicts its own shots a
 
 | Field | Default | Meaning |
 |---|---|---|
-| `ammo` | required | Ammo ids the gun takes. A reload loads the type the shooter picked with the switch-ammo key, or else the first one in this list they have rounds of (see [More than one ammo type](#more-than-one-ammo-type)) |
+| `ammo` | required | Ammo ids the gun takes. A reload loads what the gun's load plan says, or else the first one in this list the shooter has rounds of (see [More than one ammo type](#more-than-one-ammo-type) and [Load plans](#load-plans)) |
 | `capacity` | required | Rounds when full (1 to 1024) |
 | `fire_mode` | `semi` | `semi`: one shot per click. `auto`: keeps firing while held |
 | `fire_interval` | 10 | Fewest ticks between shots |
@@ -69,6 +69,7 @@ and they are synced to clients, so the shooter's client predicts its own shots a
 | `muzzle.count`, `muzzle.speed` | 4, 0.02 | Particles per shot (0 = no smoke) and how fast they drift |
 | `damage_multiplier`, `velocity_multiplier` | 1, 1 | Scale the ammo's damage and speed |
 | `attachments` | none | Accepted attachments per slot, e.g. `{"scope": ["mymod:rifle_scope"]}` |
+| `loads` | none | Ready-made load plans the switch-ammo key offers, such as a tracer every few rounds (see [Load plans](#load-plans)) |
 
 A sound is written `{"sound_id": "mymod:item.rifle.fire"}`, naming any sound in your
 `sounds.json`. A sound cue looks like this:
@@ -150,17 +151,68 @@ A gun can take several ammo types, such as the Mosin-Nagant's ball and tracer ro
 "ammo": ["mosin:762x54r", "mosin:762x54r_tracer"]
 ```
 
-- The switch-ammo key (N, under Controls > Firearms) picks the type the next reload loads: the next
-  one in the list that the player has rounds of, or any type when they have none (or in creative).
-  The choice is saved on the gun.
-- A reload loads the picked type, and when that runs out, the other types in the list's order.
-  Without a pick it starts at the top of the list.
-- Every round is tracked. A reload puts its rounds on top of the ones already loaded, and the top
-  round fires first, like a real magazine: two ball rounds topped up with three tracers fire the
-  three tracers first. Switching during a round-by-round reload changes the rounds still to come.
-- The gun's tooltip lists what is loaded, top first ("Next: 7.62x54R Tracer Round × 3", "Then:
-  7.62x54R Round × 2"), and the picked type.
+- Every round is tracked with its kind: its ammo type and, for tracer ammo, the colour it burns in
+  (see [Coloured tracer rounds](#coloured-tracer-rounds)). A reload puts its rounds on top of the
+  ones already loaded, and the top round fires first, like a real magazine: two ball rounds
+  topped up with three tracers fire the three tracers first.
+- What a reload loads is the gun's [load plan](#load-plans). Without one it loads the first type
+  in the list the shooter has rounds of.
+- The gun's tooltip lists what is loaded, top first ("Next: 1 × 7.62x54R Tracer Round (green)",
+  "Then: 2 × 7.62x54R Round"), and the load plan ("Loads: 1 in 2: ...").
 - There is no unloading yet: rounds already in stay until they are fired.
+
+### Load plans
+
+A load plan is the order reloads load rounds in: a list of rounds in firing order that repeats.
+The first entry is the first shot from a full gun. Each place in the gun always gets the same
+entry, counted from the top of a full gun, so a gun topped up after a few shots gets back the
+kinds those shots took out, and the order holds however firing and reloading mix. For a gun that
+holds 5:
+
+| Plan | A full gun fires |
+|---|---|
+| `[ball]` | ball, ball, ball, ball, ball |
+| `[ball, ball, tracer]` | ball, ball, tracer, ball, ball: a tracer every 3rd round |
+| `[ball, ball, ball, ball, tracer]` | the last round is a tracer, so the shooter sees the gun run dry |
+| `[tracer, green tracer, blue tracer]` | red-orange, green, blue, red-orange, green |
+
+When the shooter has none of the round a place wants, the reload loads the same ammo in another
+colour (its own colour first), then the plan's other kinds, then any type the gun takes, so a plan
+never stops a reload while the shooter has ammo. Players in creative load exactly the plan, for
+free. A magazine reload takes its rounds from as many stacks as it needs.
+
+Players set the plan in game:
+
+- The switch-ammo key (N, under Controls > Firearms) goes through each kind of round the player
+  carries (each colour of tracer on its own), then the gun's ready-made `loads` whose ammo types
+  they carry, then their own custom plan. With none of the gun's ammo, or in creative, it goes
+  through every type the gun takes, in each colour its ammo offers (see `colors` in
+  [Tracers](#tracers)), and every ready-made load.
+- The load plan key (M) opens the load plan screen: **One Kind**, **Every N** (a tracer every N
+  rounds, with the tracer and the rounds in between to pick) or **Custom** (any order, slot by
+  slot, up to the gun's capacity or 30 slots, repeating if shorter). Left click a round to go to
+  the next kind, right click to go back. The bottom row shows what a full gun fires. **Done**
+  sets the plan and keeps it as the gun's custom plan, which the switch key then also offers.
+
+A gun's `loads` list holds its ready-made plans. Each is written either as `rounds` (any order) or
+as `every` with `tracer` and `fill`, with an optional `name` (a text component) to show instead of
+a description of the rounds. The Mosin-Nagant's:
+
+```json
+"loads": [
+  {"every": 2, "tracer": "mosin:762x54r_tracer", "fill": "mosin:762x54r"},
+  {
+    "name": {"translate": "load.mosin.last_round_tracer"},
+    "rounds": ["mosin:762x54r", "mosin:762x54r", "mosin:762x54r", "mosin:762x54r", "mosin:762x54r_tracer"]
+  }
+]
+```
+
+A round is written as the ammo id, or with a colour as
+`{"ammo": "mosin:762x54r_tracer", "color": "#3AFF4A"}`. Loads may only use ammo from the gun's
+`ammo` list, and no more rounds than its capacity. Without a name, a load shows as "1 in 2:
+7.62x54R Tracer Round, rest 7.62x54R Round" for the `every` shape, or "custom load (5 rounds)".
+Code can set a plan with `GunLogic.setLoadPlan(player, plan, custom)`.
 
 ### Tracers
 
@@ -179,6 +231,7 @@ Mosin-Nagant's tracer round:
 | `size` | 1 | Scales the streak's width and the glow at its head (0.1 to 8) |
 | `light` | 9 | Light level (0 to 15) the tracer casts on what it passes, with LambDynamicLights installed. 0 for none |
 | `burn_ticks` | 0 | Ticks the tracer burns before it goes out, fading over the last 3. 0 burns for the whole flight |
+| `colors` | none | Other colours to offer for this ammo, as `#RRGGBB` (up to 32): the creative tab has a stack of the round in each, and players with none of the gun's ammo can pick them with the switch key. Rounds can burn in any colour, offered or not |
 
 - Give a tracer the same ballistics as the ball round it goes with, so it shows where those land.
 - Tracers are drawn with vanilla's `eyes` render type (what spider and enderman eyes use): full
@@ -195,6 +248,31 @@ Mosin-Nagant's tracer round:
 - The light needs [LambDynamicLights](https://modrinth.com/mod/lambdynamiclights) on the client.
   Each player can turn it off with `tracer_lights` in `config/tff.json` if it costs frames; the
   streak still glows. LambDynamicLights reads `assets/tff/dynamiclights/entity/tracer.json`.
+
+#### Coloured tracer rounds
+
+A tracer round can burn in another colour than its ammo's: the round item's `minecraft:dyed_color`
+component sets it. Rounds of one ammo in different colours are different kinds of round: they
+stack apart, load and fire apart, and one magazine can hold several colours. The Mosin's tracer
+rounds:
+
+- are coloured in a crafting table: eight rounds around a dye make eight rounds of that colour
+  (green, yellow, orange, white, blue, cyan, purple or pink; lime, light blue and magenta dye work
+  too). Red dye takes the colour off again, back to the ammo's own red-orange. The recipes are
+  written by `tools/recipes/gen_tracer_dye_recipes.py`; copy it for your own rounds.
+- show their colour on the bullet tip of their icon. The item model has the round without its tip
+  as `layer0` and a grey tip as `layer1`, tinted with a `minecraft:dye` tint whose default is the
+  ammo's own colour (as a signed ARGB int, `-46564` for `#FF4A1C`):
+
+  ```json
+  "tints": [{"type": "minecraft:constant", "value": -1}, {"type": "minecraft:dye", "default": -46564}]
+  ```
+- can be given with a command: `/give @p mosin:762x54r_tracer_round[minecraft:dyed_color=3866442] 16`
+  (3866442 is `#3AFF4A`, green).
+
+Names say the colour as a word picked from its hue, drawn in the colour itself: "7.62x54R Tracer
+Round (green)". Rounds in the ammo's own colour have no word. Only tracer ammo has colours: a dyed
+ball round loads as a plain one.
 
 ### Attachment: `data/<ns>/tff/attachment/<name>.json`
 
