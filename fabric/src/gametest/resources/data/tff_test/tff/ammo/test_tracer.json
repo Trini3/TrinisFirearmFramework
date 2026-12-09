@@ -1,0 +1,14 @@
+{
+  "item": "minecraft:glowstone_dust",
+  "damage": 2.0,
+  "speed": 3.0,
+  "gravity": 0.0,
+  "tracer": {
+    "color": "#40FF40",
+    "length": 4,
+    "size": 1.5,
+    "light": 12,
+    "burn_ticks": 10,
+    "colors": ["#4060FF", "#40FF40"]
+  }
+}

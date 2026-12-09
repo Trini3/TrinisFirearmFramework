@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "I": "minecraft:iron_ingot",
+    "L": "#minecraft:logs",
+    "T": "minecraft:tripwire_hook"
+  },
+  "pattern": [
+    "I  ",
+    " IT",
+    "  L"
+  ],
+  "result": {
+    "id": "mosin:mosin_nagant"
+  }
+}

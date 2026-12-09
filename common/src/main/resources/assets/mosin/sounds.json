@@ -1,0 +1,39 @@
+{
+  "item.mosin_nagant.fire": {
+    "sounds": [
+      {"name": "mosin:item/mosin_nagant/fire", "attenuation_distance": 48},
+      {"name": "mosin:item/mosin_nagant/fire", "attenuation_distance": 48, "pitch": 0.95},
+      {"name": "mosin:item/mosin_nagant/fire", "attenuation_distance": 48, "pitch": 1.05}
+    ],
+    "subtitle": "subtitles.mosin.fire"
+  },
+  "item.mosin_nagant.bolt_open": {
+    "sounds": [
+      "mosin:item/mosin_nagant/bolt_open",
+      {"name": "mosin:item/mosin_nagant/bolt_open", "pitch": 0.96},
+      {"name": "mosin:item/mosin_nagant/bolt_open", "pitch": 1.04}
+    ],
+    "subtitle": "subtitles.mosin.bolt_open"
+  },
+  "item.mosin_nagant.bolt_close": {
+    "sounds": [
+      "mosin:item/mosin_nagant/bolt_close",
+      {"name": "mosin:item/mosin_nagant/bolt_close", "pitch": 0.96},
+      {"name": "mosin:item/mosin_nagant/bolt_close", "pitch": 1.04}
+    ],
+    "subtitle": "subtitles.mosin.bolt_close"
+  },
+  "item.mosin_nagant.round_in": {
+    "sounds": [
+      "mosin:item/mosin_nagant/round_in",
+      {"name": "mosin:item/mosin_nagant/round_in", "pitch": 1.06}
+    ],
+    "subtitle": "subtitles.mosin.round_in"
+  },
+  "item.mosin_nagant.dry_fire": {
+    "sounds": [
+      "mosin:item/mosin_nagant/dry_fire"
+    ],
+    "subtitle": "subtitles.mosin.dry_fire"
+  }
+}

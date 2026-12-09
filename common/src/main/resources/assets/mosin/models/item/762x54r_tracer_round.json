@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "mosin:item/762x54r_tracer_round",
+    "layer1": "mosin:item/762x54r_tracer_round_tip"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "ammo": ["tff_test:test_ball", "tff_test:test_tracer"],
+  "capacity": 6,
+  "fire_interval": 1,
+  "reload": { "mode": "magazine", "ticks": 4 },
+  "loads": [
+    { "every": 3, "tracer": "tff_test:test_tracer", "fill": "tff_test:test_ball" },
+    {
+      "name": "Last two tracers",
+      "rounds": [
+        "tff_test:test_ball", "tff_test:test_ball", "tff_test:test_ball", "tff_test:test_ball",
+        { "ammo": "tff_test:test_tracer", "color": "#4060FF" }, "tff_test:test_tracer"
+      ]
+    }
+  ]
+}
