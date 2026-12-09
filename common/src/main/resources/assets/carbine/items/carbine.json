@@ -1,0 +1,16 @@
+{
+  "model": {
+    "type": "tff:gun",
+    "transforms": "carbine:item/carbine",
+    "animation": "carbine:carbine",
+    "parts": [
+      {"model": "carbine:item/carbine_body"},
+      {"model": "carbine:item/carbine_bolt", "bone": "bolt"},
+      {"model": "carbine:item/carbine_magazine_part", "bone": "magazine", "magazine": true},
+      {"model": "tff:item/muzzle_flash", "flash": true}
+    ],
+    "sight": {"bone": "gun", "position": [8, 7.6, 3]},
+    "muzzle": {"bone": "gun", "position": [8, 6.25, -11.3]},
+    "flash_ticks": 2
+  }
+}

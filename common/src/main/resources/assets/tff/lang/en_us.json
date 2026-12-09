@@ -13,6 +13,7 @@
   "itemGroup.tff.firearms": "Firearms",
   "message.tff.ammo_selected": "Loading %s",
   "message.tff.ammo_selected.count": "Loading %s: %s left",
+  "tooltip.tff.magazine_rounds": "%s / %s rounds",
   "tooltip.tff.rounds_next": "Next: %s × %s",
   "tooltip.tff.rounds_then": "Then: %s × %s",
   "message.tff.one_kind": "%s only takes one kind of round",

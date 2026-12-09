@@ -29,12 +29,16 @@ public final class TffComponents {
 			.ignoreSwapAnimation()
 			.build());
 
-	/** Rounds in a magazine item, with their kinds (ammo type and tracer colour). */
+	/**
+	 * Rounds in a magazine item, with their kinds (ammo type and tracer colour). Ignores the swap
+	 * animation, so filling a magazine in hand doesn't replay the equip dip for every round.
+	 */
 	public static final Supplier<DataComponentType<MagazineContents>> MAGAZINE_CONTENTS = TffPlatform.INSTANCE.register(
 		BuiltInRegistries.DATA_COMPONENT_TYPE, Tff.id("magazine_contents"),
 		() -> DataComponentType.<MagazineContents>builder()
 			.persistent(MagazineContents.CODEC)
 			.networkSynchronized(MagazineContents.STREAM_CODEC)
+			.ignoreSwapAnimation()
 			.build());
 
 	/** Fitted attachments (scopes). */

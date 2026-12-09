@@ -43,7 +43,8 @@ The jar lands in `fabric/build/libs/`. The in-game check with screenshots is
 
 The test guns in `io.github.trini3.tff.testgun` are complete examples: a single-shot shotgun
 (`assets/shotgun`, `data/shotgun`) and a bolt-action Mosin-Nagant that takes 7.62x54R ball and
-tracer rounds (`assets/mosin`, `data/mosin`). Tracer rounds are crafted from four ball rounds and a
+tracer rounds (`assets/mosin`, `data/mosin`), and a semi-automatic test carbine fed by 10-round
+detachable magazines of the same rounds (`assets/carbine`, `data/carbine`). Tracer rounds are crafted from four ball rounds and a
 glowstone dust. Eight tracer rounds around a dye make eight rounds that trace in that colour (green,
 yellow, orange, white, blue, cyan, purple or pink; red dye turns them back to the normal red-orange).
 The colour shows on the round's tip.
@@ -56,6 +57,11 @@ different ammo type or tracer colour. With a bolt action, the click after each s
 and a click while loading closes it on the rounds already in. A reload fills the gun so that it fires
 in the planned order, using other rounds you carry when the planned ones run out; the gun's tooltip
 lists what is loaded.
+Magazines fill while you hold right click with one (following the load plan of a gun you carry), or
+like a bundle: click rounds onto a magazine, and right click it to take the top rounds out. A
+magazine gun's reload swaps in your fullest magazine and gives back the old one with what's left in
+it; with a round still chambered it holds one more. Craft the carbine from iron, a tripwire hook,
+planks and a log, and its magazine from five iron ingots and two nuggets.
 Scopes are fitted at the Attachment Bench; the test shotgun's scope is a spyglass.
 
 ## Config
@@ -66,10 +72,11 @@ Scopes are fitted at the Attachment Bench; the test shotgun's scope is a spyglas
 |---|---|---|
 | `headshot_multiplier` | 1.5 | Damage multiplier for a bullet that hits a head (0 to 100; 1 turns headshots off) |
 | `headshot_sparks` | false | Whether a headshot throws a few critical-hit sparks from where it hit |
+| `magazines` | true | Whether guns whose data asks for detachable magazines use them. Off, they load rounds straight from the inventory like other guns (see [Magazines](docs/GUNS.md#magazines)) |
 | `tracer_lights` | true | Whether tracers light up what they pass (needs [LambDynamicLights](https://modrinth.com/mod/lambdynamiclights)). Off keeps the glowing streak and only drops the moving light, which can cost frames |
 
 It is read again whenever a world or server starts, and when joining a server, so edits apply
-without restarting the game. The headshot settings are the server's: in multiplayer, the server's
+without restarting the game. The headshot and magazine settings are the server's: in multiplayer, the server's
 file counts. `tracer_lights` is each player's own. Where each mob's head is comes from data files, see
 [docs/GUNS.md](docs/GUNS.md#headshots).
 

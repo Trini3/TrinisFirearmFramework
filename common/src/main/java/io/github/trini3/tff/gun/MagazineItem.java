@@ -89,7 +89,8 @@ public class MagazineItem extends Item {
 
 	@Override
 	public ItemUseAnimation getUseAnimation(ItemStack stack) {
-		return ItemUseAnimation.BUNDLE;
+		// Held still in the hand while rounds go in.
+		return ItemUseAnimation.NONE;
 	}
 
 	@Override
