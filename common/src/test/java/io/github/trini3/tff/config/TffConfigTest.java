@@ -43,12 +43,13 @@ class TffConfigTest {
 
 	@Test
 	void valuesAreRead() throws Exception {
-		String text = "{\"headshot_multiplier\": 2.25, \"headshot_sparks\": true, \"tracer_lights\": false}";
+		String text = "{\"headshot_multiplier\": 2.25, \"headshot_sparks\": true, \"tracer_lights\": false, \"magazines\": false}";
 		this.write(text);
 		TffConfig config = TffConfig.load(this.file());
 		assertEquals(2.25f, config.headshotMultiplier());
 		assertTrue(config.headshotSparks());
 		assertFalse(config.tracerLights());
+		assertFalse(config.magazines());
 		assertEquals(text, Files.readString(this.file()), "file left as it was");
 	}
 
