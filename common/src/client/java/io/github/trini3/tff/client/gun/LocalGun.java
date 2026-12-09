@@ -66,11 +66,15 @@ public final class LocalGun {
 	private static long shotNumber;
 	private static double lastDryTime = Double.NEGATIVE_INFINITY;
 	private static long assumeFullUntil = NEVER;
+	/** Rounds the gun should hold once the predicted magazine reload lands (see {@link #assumeFullUntil}). */
+	private static int assumedRounds;
 
 	private static boolean reloading;
 	private static long reloadStartTick;
 	private static int reloadTicks;
 	private static int reloadStep;
+	/** Whether the reload started with no round chambered (an empty reload). */
+	private static boolean reloadEmpty;
 	private static int roundsAtReloadStart;
 	private static boolean awaitingReloadConfirm;
 	private static long reloadRequestTick = NEVER;
@@ -80,6 +84,7 @@ public final class LocalGun {
 	private static double cancelTime = Double.NEGATIVE_INFINITY;
 	private static float cancelProgress;
 	private static int cancelStep;
+	private static boolean cancelEmpty;
 
 	private static @Nullable LoadPlan pendingPlan;
 	private static @Nullable LoadPlan pendingCustomPlan;
@@ -192,6 +197,7 @@ public final class LocalGun {
 				startStep(player, gun, now, GunState.END_STEP, ticks, roundsAtReloadStart);
 			} else if (!reloading && !(stepOrder(state.reloadStep()) <= stepOrder(lastReloadStep) && now - lastReloadEndTick <= CONFIRM_TICKS)) {
 				// The server started a reload (or a further round) that we didn't predict: follow it.
+				reloadEmpty = state.reloadEmpty();
 				startStep(player, gun, now, state.reloadStep(), ticks, state.inEndStep() ? state.rounds() : state.rounds() - state.reloadStep());
 			}
 		}
@@ -299,7 +305,7 @@ public final class LocalGun {
 		}
 		long elapsed = now - reloadStartTick;
 		if (elapsed >= 1) {
-			GunEffects.playCues(player, gun.reload().soundsFor(reloadStep), elapsed);
+			GunEffects.playCues(player, gun.reload().soundsFor(reloadStep, reloadEmpty), elapsed);
 		}
 		if (elapsed < reloadTicks) {
 			return;
@@ -330,12 +336,13 @@ public final class LocalGun {
 		reloadStep = step;
 		roundsAtReloadStart = roundsAtStart;
 		lastActionTick = now;
-		GunEffects.playCues(player, gun.reload().soundsFor(step), 0);
+		GunEffects.playCues(player, gun.reload().soundsFor(step, reloadEmpty), 0);
 	}
 
 	private static void cancelReload() {
 		cancelProgress = Mth.clamp((ClientClock.ticks() - reloadStartTick) / (float) reloadTicks, 0f, 1f);
 		cancelStep = reloadStep;
+		cancelEmpty = reloadEmpty;
 		cancelTime = ClientClock.now();
 		reloading = false;
 		lastReloadEndTick = ClientClock.ticks();
@@ -344,7 +351,7 @@ public final class LocalGun {
 
 	/** Rounds the player should see: the server's count less shots it hasn't confirmed yet. */
 	public static int rounds(GunDefinition gun) {
-		int base = ClientClock.ticks() < assumeFullUntil ? gun.capacity() : server.rounds();
+		int base = ClientClock.ticks() < assumeFullUntil ? assumedRounds : server.rounds();
 		return Math.max(0, base - pendingShots);
 	}
 
@@ -442,18 +449,34 @@ public final class LocalGun {
 			return false;
 		}
 		int rounds = rounds(gun);
-		GunState predicted = withPendingPlan(server).withoutReload().withoutCycle().withRounds(rounds, server.ammo()).withCapacity(gun.capacity());
+		GunState predicted = withPendingPlan(server).withoutReload().withoutCycle().withRounds(rounds, server.ammo())
+			.withCapacity(server.magazineFed() ? Math.max(server.capacity(), rounds) : gun.capacity()).withSpent(spent && gun.manualAction());
 		if (GunLogic.checkReload(player, gun, predicted, player.registryAccess()) != GunLogic.ReloadResult.STARTED) {
 			return false;
 		}
 		long now = ClientClock.ticks();
 		awaitingReloadConfirm = true;
 		reloadRequestTick = now;
+		boolean empty = !GunLogic.chambered(gun, predicted);
+		assumedRounds = predictedRounds(player, gun, predicted, empty);
 		// Opening the action to load throws out a spent case.
 		spent = false;
-		startStep(player, gun, now, 0, gun.reload().ticks(), rounds);
+		reloadEmpty = empty;
+		startStep(player, gun, now, 0, gun.reload().ticksFor(empty), rounds);
 		TffClientPlatform.INSTANCE.sendToServer(ReloadGunPayload.INSTANCE);
 		return true;
+	}
+
+	/**
+	 * Rounds the gun will hold after a magazine reload: for a gun fed by magazines, those of the
+	 * magazine that goes in plus a round kept in the chamber; otherwise a full gun.
+	 */
+	private static int predictedRounds(LocalPlayer player, GunDefinition gun, GunState state, boolean empty) {
+		if (!state.magazineFed()) {
+			return gun.capacity();
+		}
+		int keep = gun.feed().chamber() && !empty ? 1 : 0;
+		return GunLogic.findMagazine(player, gun, state, player.registryAccess()).map(match -> match.contents().rounds() + keep).orElse(state.rounds());
 	}
 
 	/** Fills {@code view} for the frame at {@code now} seconds, advancing the pose blends. */
@@ -487,11 +510,13 @@ public final class LocalGun {
 			view.reloadProgress = Mth.clamp(elapsed / reloadTicks, 0f, 1f);
 			view.reloadWeight = fade;
 			view.reloadStep = reloadStep;
+			view.reloadEmpty = reloadEmpty;
 		}
 		if (fade < 1f) {
 			view.fadingReloadProgress = cancelProgress;
 			view.fadingReloadWeight = 1f - fade;
 			view.fadingReloadStep = cancelStep;
+			view.fadingReloadEmpty = cancelEmpty;
 		}
 		if (cycling) {
 			float elapsed = (float) (now * 20.0 - cycleStartTick);

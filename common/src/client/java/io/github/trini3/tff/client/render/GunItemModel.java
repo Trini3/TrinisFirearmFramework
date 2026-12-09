@@ -2,7 +2,9 @@ package io.github.trini3.tff.client.render;
 
 import com.google.common.base.Suppliers;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.datafixers.util.Either;
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.github.trini3.tff.Tff;
@@ -14,6 +16,8 @@ import io.github.trini3.tff.client.gun.LocalGun;
 import io.github.trini3.tff.client.gun.RemoteGuns;
 import io.github.trini3.tff.data.AttachmentDefinition;
 import io.github.trini3.tff.data.GunAttachments;
+import io.github.trini3.tff.data.GunState;
+import io.github.trini3.tff.data.MagazineDefinition;
 import io.github.trini3.tff.gun.GunItem;
 import io.github.trini3.tff.gun.GunStats;
 import io.github.trini3.tff.registry.TffRegistries;
@@ -172,12 +176,13 @@ public final class GunItemModel implements ItemModel {
 		}
 
 		GunAttachments attachments = GunStats.attachments(item);
+		MagazineShown magazineShown = MagazineShown.of(item, level, view.reloadWeight > 0f || view.fadingReloadWeight > 0f);
 		boolean foil = item.hasFoil();
 		boolean flashing = animated && view.fireAge >= 0f && view.fireAge * 20f < this.flashTicks;
 		int visible = 0;
 		for (int i = 0; i < this.parts.size(); i++) {
 			BakedPart part = this.parts.get(i);
-			if (!part.shownWith(attachments) || (part.flash && !flashing)) {
+			if (!part.shownWith(attachments) || (part.flash && !flashing) || !magazineShown.shows(part.magazine)) {
 				continue;
 			}
 			int bone = part.flash && this.muzzleBone >= 0 ? this.muzzleBone : this.partBones[i];
@@ -376,22 +381,62 @@ public final class GunItemModel implements ItemModel {
 	 * @param hiddenBy   hidden while any of these attachments is fitted (iron sights under a scope)
 	 * @param flash      a muzzle flash: only shown just after a shot
 	 * @param sight      eye point while aiming, used instead of the gun's when this attachment part shows
+	 * @param magazine   a magazine: {@code true} for any magazine, or a magazine id for that one only.
+	 *                   Shown while the magazine is in the gun, and during reloads so the animation can
+	 *                   swap it. Guns loaded from the inventory always show {@code true} parts and the
+	 *                   parts of their first magazine
 	 */
 	public record Part(Identifier model, String bone, Optional<ResourceKey<AttachmentDefinition>> attachment,
-					   List<ResourceKey<AttachmentDefinition>> hiddenBy, boolean flash, Optional<Anchor> sight) {
+					   List<ResourceKey<AttachmentDefinition>> hiddenBy, boolean flash, Optional<Anchor> sight, Optional<MagazineRule> magazine) {
 		public static final Codec<Part> CODEC = RecordCodecBuilder.create(i -> i.group(
 			Identifier.CODEC.fieldOf("model").forGetter(Part::model),
 			Codec.STRING.optionalFieldOf("bone", GunAnimation.GUN).forGetter(Part::bone),
 			ResourceKey.codec(TffRegistries.ATTACHMENT).optionalFieldOf("attachment").forGetter(Part::attachment),
 			ResourceKey.codec(TffRegistries.ATTACHMENT).listOf().optionalFieldOf("hidden_by", List.of()).forGetter(Part::hiddenBy),
 			Codec.BOOL.optionalFieldOf("flash", false).forGetter(Part::flash),
-			Anchor.CODEC.optionalFieldOf("sight").forGetter(Part::sight)
+			Anchor.CODEC.optionalFieldOf("sight").forGetter(Part::sight),
+			MagazineRule.CODEC.optionalFieldOf("magazine").forGetter(Part::magazine)
 		).apply(i, Part::new));
+	}
+
+	/** Which magazine a part shows: any ({@code true}) or one id. Empty {@code only} means any. */
+	public record MagazineRule(Optional<ResourceKey<MagazineDefinition>> only) {
+		public static final Codec<MagazineRule> CODEC = Codec.either(Codec.BOOL, ResourceKey.codec(TffRegistries.MAGAZINE)).comapFlatMap(
+			either -> either.map(
+				any -> any ? DataResult.success(new MagazineRule(Optional.empty())) : DataResult.error(() -> "\"magazine\": false: leave it out instead"),
+				key -> DataResult.success(new MagazineRule(Optional.of(key)))),
+			rule -> rule.only.<Either<Boolean, ResourceKey<MagazineDefinition>>>map(Either::right).orElse(Either.left(true)));
+	}
+
+	/** Which magazine parts show for one gun stack in one frame. */
+	private record MagazineShown(boolean reloading, boolean fed, Optional<ResourceKey<MagazineDefinition>> in) {
+		static MagazineShown of(ItemStack item, @Nullable ClientLevel level, boolean reloading) {
+			GunState state = GunItem.state(item);
+			if (state.magazineFed()) {
+				return new MagazineShown(reloading, true, state.magazine());
+			}
+			// Loaded from the inventory: the magazine is part of the gun, its first one.
+			ClientLevel world = level != null ? level : Minecraft.getInstance().level;
+			Optional<ResourceKey<MagazineDefinition>> first = world == null ? Optional.empty()
+				: GunItem.definition(item, world.registryAccess()).flatMap(gun -> gun.feed().magazines().stream().findFirst());
+			return new MagazineShown(false, false, first);
+		}
+
+		boolean shows(Optional<MagazineRule> rule) {
+			if (rule.isEmpty()) {
+				return true;
+			}
+			Optional<ResourceKey<MagazineDefinition>> only = rule.get().only();
+			if (only.isEmpty()) {
+				return !this.fed || this.reloading || this.in.isPresent();
+			}
+			return only.equals(this.in) || (this.fed && this.reloading && this.in.isEmpty());
+		}
 	}
 
 	private record BakedPart(ItemQuads quads, Supplier<Vector3fc[]> extents, boolean animatedTexture, String bone,
 							 Optional<ResourceKey<AttachmentDefinition>> attachment, List<ResourceKey<AttachmentDefinition>> hiddenBy,
-							 boolean flash, Optional<Anchor> sight) {
+							 boolean flash, Optional<Anchor> sight, Optional<MagazineRule> magazine) {
 		boolean shownWith(GunAttachments attachments) {
 			if (this.attachment.isPresent() && !attachments.has(this.attachment.get())) {
 				return false;
@@ -446,7 +491,7 @@ public final class GunItemModel implements ItemModel {
 				QuadCollection quads = model.bakeTopGeometry(slots, baker, BlockModelRotation.IDENTITY);
 				List<BakedQuad> all = quads.getAll();
 				baked.add(new BakedPart(ItemQuads.split(all), Suppliers.memoize(() -> CuboidItemModelWrapper.computeExtents(all)),
-					quads.hasMaterialFlag(2), part.bone, part.attachment, part.hiddenBy, part.flash, part.sight));
+					quads.hasMaterialFlag(2), part.bone, part.attachment, part.hiddenBy, part.flash, part.sight, part.magazine));
 			}
 			return new GunItemModel(List.copyOf(baked), properties, new Matrix4f(transformation), this);
 		}

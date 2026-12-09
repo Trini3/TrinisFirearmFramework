@@ -15,7 +15,8 @@
 			"io.github.trini3.tff.fabric.gametest.HeadshotGameTests",
 			"io.github.trini3.tff.fabric.gametest.ManualActionGameTests",
 			"io.github.trini3.tff.fabric.gametest.AmmoTypeGameTests",
-			"io.github.trini3.tff.fabric.gametest.LoadPlanGameTests"
+			"io.github.trini3.tff.fabric.gametest.LoadPlanGameTests",
+			"io.github.trini3.tff.fabric.gametest.MagazineGameTests"
 		],
 		"fabric-client-gametest": [
 			"io.github.trini3.tff.fabric.gametest.ShotgunClientGameTest",

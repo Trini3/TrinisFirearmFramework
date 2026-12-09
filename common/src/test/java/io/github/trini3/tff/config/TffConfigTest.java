@@ -69,7 +69,7 @@ class TffConfigTest {
 	void tracerLightsAreAddedOn() throws Exception {
 		this.write("{\"headshot_multiplier\": 1.75, \"headshot_sparks\": true}");
 		TffConfig config = TffConfig.load(this.file());
-		assertEquals(new TffConfig(1.75f, true, true), config);
+		assertEquals(new TffConfig(1.75f, true, true, true), config);
 		JsonObject json = this.read();
 		assertTrue(json.get("headshot_sparks").getAsBoolean(), "existing settings are kept");
 		assertTrue(json.get("tracer_lights").getAsBoolean(), "the new setting is added, on");

@@ -16,7 +16,8 @@ import java.util.Optional;
  *       aiming), {@code dry_fire}</li>
  *   <li>{@code cycle}, working a manual action (a bolt), stretched over the action's length
  *       (or {@code cycle_aim} while aiming, if the animation has one)</li>
- *   <li>the reload clip, {@code reload} for the first step, {@code reload_round} for each
+ *   <li>the reload clip, {@code reload} for the first step ({@code reload_empty} instead when the
+ *       reload started with no round chambered, if the animation has one), {@code reload_round} for each
  *       further round and {@code reload_end} for the end step, stretched over the step's length.
  *       A step cut short fades out while the next one fades in</li>
  * </ol>
@@ -67,19 +68,28 @@ public final class GunPoser {
 			cycleAim.ifPresent(clip -> stretched(pose, clip, view.cycleProgress, view.cycleWeight * aimed, viewBones));
 		}
 		if (view.fadingReloadWeight > 0f) {
-			reloadClip(animation, view.fadingReloadStep).ifPresent(reload ->
+			reloadClip(animation, view.fadingReloadStep, view.fadingReloadEmpty).ifPresent(reload ->
 				pose.apply(reload, view.fadingReloadProgress * reload.length(), view.fadingReloadWeight, viewBones));
 		}
 		if (view.reloadWeight > 0f) {
-			reloadClip(animation, view.reloadStep).ifPresent(reload ->
+			reloadClip(animation, view.reloadStep, view.reloadEmpty).ifPresent(reload ->
 				pose.apply(reload, view.reloadProgress * reload.length(), view.reloadWeight, viewBones));
 		}
 	}
 
-	/** The clip of reload step {@code step}. Without a {@code reload_round} clip, further rounds play {@code reload}. */
-	private static Optional<GunAnimation.Bound> reloadClip(GunAnimation animation, int step) {
+	/**
+	 * The clip of reload step {@code step}. Without a {@code reload_round} clip, further rounds play
+	 * {@code reload}; without a {@code reload_empty} clip, empty reloads play {@code reload} too.
+	 */
+	private static Optional<GunAnimation.Bound> reloadClip(GunAnimation animation, int step, boolean empty) {
 		if (step == GunState.END_STEP) {
 			return animation.clip("reload_end");
+		}
+		if (step == 0 && empty) {
+			Optional<GunAnimation.Bound> clip = animation.clip("reload_empty");
+			if (clip.isPresent()) {
+				return clip;
+			}
 		}
 		Optional<GunAnimation.Bound> clip = step > 0 ? animation.clip("reload_round") : Optional.empty();
 		return clip.or(() -> animation.clip("reload"));

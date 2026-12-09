@@ -4,6 +4,7 @@ import io.github.trini3.tff.Tff;
 import io.github.trini3.tff.data.GunAttachments;
 import io.github.trini3.tff.data.GunDefinition;
 import io.github.trini3.tff.data.GunState;
+import io.github.trini3.tff.data.MagazineContents;
 import io.github.trini3.tff.platform.TffPlatform;
 import java.util.function.Supplier;
 import net.minecraft.core.component.DataComponentType;
@@ -26,6 +27,14 @@ public final class TffComponents {
 			.persistent(GunState.CODEC)
 			.networkSynchronized(GunState.STREAM_CODEC)
 			.ignoreSwapAnimation()
+			.build());
+
+	/** Rounds in a magazine item, with their kinds (ammo type and tracer colour). */
+	public static final Supplier<DataComponentType<MagazineContents>> MAGAZINE_CONTENTS = TffPlatform.INSTANCE.register(
+		BuiltInRegistries.DATA_COMPONENT_TYPE, Tff.id("magazine_contents"),
+		() -> DataComponentType.<MagazineContents>builder()
+			.persistent(MagazineContents.CODEC)
+			.networkSynchronized(MagazineContents.STREAM_CODEC)
 			.build());
 
 	/** Fitted attachments (scopes). */

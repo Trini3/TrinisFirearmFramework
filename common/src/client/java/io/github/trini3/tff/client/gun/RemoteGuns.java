@@ -31,6 +31,8 @@ public final class RemoteGuns {
 		long reloadStart;
 		long reloadEnd;
 		int reloadStep;
+		boolean reloadEmpty;
+		boolean fadeEmpty;
 		double fadeTime = Double.NEGATIVE_INFINITY;
 		float fadeProgress;
 		int fadeStep;
@@ -51,6 +53,7 @@ public final class RemoteGuns {
 			entry.reloadStart = state.reloadStart();
 			entry.reloadEnd = state.reloadEnd();
 			entry.reloadStep = state.reloadStep();
+			entry.reloadEmpty = state.reloadEmpty();
 			ENTRIES.put(owner.getId(), entry);
 		}
 		if (state.lastShot() != entry.lastShot) {
@@ -72,10 +75,12 @@ public final class RemoteGuns {
 				entry.fadeTime = now;
 				entry.fadeProgress = Mth.clamp((gameTime - entry.reloadStart) / (float) Math.max(1L, entry.reloadEnd - entry.reloadStart), 0f, 1f);
 				entry.fadeStep = entry.reloadStep;
+				entry.fadeEmpty = entry.reloadEmpty;
 			}
 			entry.reloadStart = state.reloadStart();
 			entry.reloadEnd = state.reloadEnd();
 			entry.reloadStep = state.reloadStep();
+			entry.reloadEmpty = state.reloadEmpty();
 		}
 
 		view.clear();
@@ -95,11 +100,13 @@ public final class RemoteGuns {
 			view.reloadProgress = window(state.reloadStart(), state.reloadEnd(), gameTime, partialTick);
 			view.reloadWeight = fade;
 			view.reloadStep = state.reloadStep();
+			view.reloadEmpty = state.reloadEmpty();
 		}
 		if (fade < 1f) {
 			view.fadingReloadProgress = entry.fadeProgress;
 			view.fadingReloadWeight = 1f - fade;
 			view.fadingReloadStep = entry.fadeStep;
+			view.fadingReloadEmpty = entry.fadeEmpty;
 		}
 		if (state.cycling()) {
 			view.cycleProgress = window(state.cycleStart(), state.cycleEnd(), gameTime, partialTick);

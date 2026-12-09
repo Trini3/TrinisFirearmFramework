@@ -3,13 +3,17 @@ package io.github.trini3.tff.gun;
 import io.github.trini3.tff.Tff;
 import io.github.trini3.tff.api.ProjectileBehavior;
 import io.github.trini3.tff.api.TffApi;
+import io.github.trini3.tff.config.TffConfig;
 import io.github.trini3.tff.data.AmmoDefinition;
 import io.github.trini3.tff.data.GunDefinition;
 import io.github.trini3.tff.data.GunState;
 import io.github.trini3.tff.data.LoadPlan;
+import io.github.trini3.tff.data.MagazineContents;
+import io.github.trini3.tff.data.MagazineDefinition;
 import io.github.trini3.tff.data.Round;
 import io.github.trini3.tff.data.SoundCue;
 import io.github.trini3.tff.projectile.BulletEntity;
+import io.github.trini3.tff.registry.TffComponents;
 import io.github.trini3.tff.registry.TffEntities;
 import io.github.trini3.tff.registry.TffRegistries;
 import io.netty.buffer.ByteBuf;
@@ -33,6 +37,7 @@ import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.ByIdMap;
 import net.minecraft.util.Mth;
+import net.minecraft.util.Prediction;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.player.Inventory;
@@ -259,7 +264,7 @@ public final class GunLogic {
 			return ReloadResult.NOT_A_GUN;
 		}
 		GunDefinition gun = maybeGun.get();
-		GunState state = GunItem.state(stack).withCapacity(gun.capacity());
+		GunState state = syncFeed(player, gun, GunItem.state(stack), level.registryAccess());
 		long now = level.getGameTime();
 		if (state.cycling() && now >= state.cycleEnd() - ACTION_TOLERANCE) {
 			// The shooter's client finished working the action a moment before us.
@@ -269,9 +274,11 @@ public final class GunLogic {
 		if (check != ReloadResult.STARTED) {
 			return check;
 		}
+		// An empty reload (nothing chambered) also has to chamber a round, so it can take longer.
+		boolean empty = !chambered(gun, state);
 		// Opening the action to load also throws out a spent case.
-		GunItem.setState(stack, state.withSpent(false).withReload(now, now + gun.reload().ticks(), 0));
-		playCues(level, player, gun.reload().sounds(), 0);
+		GunItem.setState(stack, state.withSpent(false).withReload(now, now + gun.reload().ticksFor(empty), 0, empty));
+		playCues(level, player, gun.reload().soundsFor(0, empty), 0);
 		return ReloadResult.STARTED;
 	}
 
@@ -283,6 +290,14 @@ public final class GunLogic {
 		if (state.cycling()) {
 			return ReloadResult.CYCLING;
 		}
+		if (state.magazineFed()) {
+			if (findMagazine(player, gun, state, registries).isPresent()) {
+				return ReloadResult.STARTED;
+			}
+			int inMagazine = magazineRounds(gun, state);
+			boolean full = state.magazine().flatMap(key -> TffRegistries.magazine(registries, key)).map(m -> inMagazine >= m.capacity()).orElse(false);
+			return full ? ReloadResult.FULL : ReloadResult.NO_AMMO;
+		}
 		if (state.rounds() >= gun.capacity()) {
 			return ReloadResult.FULL;
 		}
@@ -290,6 +305,77 @@ public final class GunLogic {
 			return ReloadResult.NO_AMMO;
 		}
 		return ReloadResult.STARTED;
+	}
+
+	/**
+	 * Whether the server feeds {@code gun} from detachable magazines: its definition asks for them
+	 * and the config ({@code magazines} in {@code config/tff.json}) allows them. Server side; the
+	 * client reads {@link GunState#magazineFed()} instead.
+	 */
+	public static boolean usesMagazines(GunDefinition gun) {
+		return gun.wantsMagazines() && TffConfig.get().magazines();
+	}
+
+	/**
+	 * Rounds the gun holds when full right now. Loaded from the inventory, that is the definition's
+	 * {@code capacity}; fed by magazines, the capacity of the magazine in it (0 with none) plus one
+	 * for the chamber, if the gun has one.
+	 */
+	public static int capacity(GunDefinition gun, GunState state, HolderLookup.Provider registries) {
+		if (!state.magazineFed()) {
+			return gun.capacity();
+		}
+		int magazine = state.magazine().flatMap(key -> TffRegistries.magazine(registries, key)).map(MagazineDefinition::capacity).orElse(0);
+		return magazine + (gun.feed().chamber() ? 1 : 0);
+	}
+
+	/**
+	 * Whether the gun has a live round chambered, ready to fire: it holds rounds and its manual
+	 * action (if any) doesn't hold a spent case. A reload of a gun without one is an empty reload.
+	 */
+	public static boolean chambered(GunDefinition gun, GunState state) {
+		return state.rounds() > 0 && !(state.spent() && gun.manualAction());
+	}
+
+	/**
+	 * Rounds in the gun's magazine: all loaded rounds, less the chambered one for a gun fed by
+	 * magazines that has a chamber. The top loaded round is the chambered one.
+	 */
+	public static int magazineRounds(GunDefinition gun, GunState state) {
+		return state.rounds() - (state.magazineFed() && gun.feed().chamber() && chambered(gun, state) ? 1 : 0);
+	}
+
+	/**
+	 * Places a load plan counts for: the gun's capacity, or for a gun fed by magazines the capacity of
+	 * the magazine in it (else of its first magazine), since plans then say how magazines are filled.
+	 */
+	public static int planCapacity(GunDefinition gun, GunState state, HolderLookup.Provider registries) {
+		if (!state.magazineFed()) {
+			return gun.capacity();
+		}
+		return state.magazine().or(() -> gun.feed().magazines().stream().findFirst())
+			.flatMap(key -> TffRegistries.magazine(registries, key)).map(MagazineDefinition::capacity).orElse(gun.capacity());
+	}
+
+	/**
+	 * {@code state} with the feed mode and capacity the server wants for {@code gun} now. When the
+	 * feed changes (the config turned magazines on or off), rounds that no longer fit and a magazine
+	 * the gun no longer uses go back to the player, so nothing is lost.
+	 */
+	private static GunState syncFeed(Player player, GunDefinition gun, GunState state, HolderLookup.Provider registries) {
+		boolean fed = usesMagazines(gun);
+		GunState next = state.withMagazineFed(fed);
+		if (!fed && next.magazine().isPresent()) {
+			// Magazines turned off: the rounds stay in the gun, the empty magazine goes back.
+			next.magazine().flatMap(key -> TffRegistries.magazine(registries, key)).ifPresent(magazine -> give(player, new ItemStack(magazine.item())));
+			next = next.withMagazine(Optional.empty());
+		}
+		int capacity = capacity(gun, next, registries);
+		if (next.rounds() > capacity && state.magazineFed() != fed) {
+			// Loose rounds that no fitted magazine holds go back as ammo.
+			returnRounds(player, next.loaded(), next.rounds() - capacity, registries);
+		}
+		return next.withCapacity(capacity);
 	}
 
 	/** Called every server tick for each gun in a player's inventory. */
@@ -301,10 +387,12 @@ public final class GunLogic {
 		GunDefinition gun = maybeGun.get();
 		GunState state = GunItem.state(stack);
 		boolean spent = state.spent() && gun.manualAction();
-		if (state.capacity() != gun.capacity() || state.spent() != spent) {
-			// Keeps the client's ammo bar right, also after a datapack changes the capacity (or
-			// takes away a manual action that still held a case).
-			state = state.withCapacity(gun.capacity()).withSpent(spent);
+		if (state.capacity() != capacity(gun, state, level.registryAccess()) || state.spent() != spent || state.magazineFed() != usesMagazines(gun)
+			|| (!state.magazineFed() && state.magazine().isPresent())) {
+			// Keeps the client's ammo bar and feed mode right, also after a datapack changes the
+			// capacity (or takes away a manual action that still held a case) or the config turns
+			// magazines on or off.
+			state = syncFeed(player, gun, state, level.registryAccess()).withSpent(spent);
 			GunItem.setState(stack, state);
 		}
 		long now = level.getGameTime();
@@ -334,7 +422,7 @@ public final class GunLogic {
 		long elapsed = now - state.reloadStart();
 		if (elapsed >= 1) {
 			// Tick 0 cues were played when the step started.
-			playCues(level, player, gun.reload().soundsFor(state.reloadStep()), elapsed);
+			playCues(level, player, gun.reload().soundsFor(state.reloadStep(), state.reloadEmpty()), elapsed);
 		}
 		if (now >= state.reloadEnd()) {
 			finishReloadStep(player, stack, level, gun, state);
@@ -345,6 +433,10 @@ public final class GunLogic {
 		long now = level.getGameTime();
 		if (state.inEndStep()) {
 			GunItem.setState(stack, state.withoutReload());
+			return;
+		}
+		if (state.magazineFed()) {
+			GunItem.setState(stack, swapMagazine(player, gun, state, level).withoutReload());
 			return;
 		}
 		boolean perRound = gun.reload().mode() == GunDefinition.ReloadMode.PER_ROUND;
@@ -422,19 +514,33 @@ public final class GunLogic {
 	 * the default plan they load what they carry, or else the gun's first ammo type.
 	 */
 	public static Optional<AmmoMatch> findAmmo(Player player, GunDefinition gun, LoadPlan plan, int position, HolderLookup.Provider registries) {
-		Optional<Round> wanted = plan.at(position, gun.capacity());
+		return findAmmo(player, gun.ammo(), plan, position, gun.capacity(), registries);
+	}
+
+	/**
+	 * Finds ammo for place {@code position} of something holding {@code capacity} rounds of the
+	 * {@code accepted} ammo types (a gun, or a magazine being filled), as described for
+	 * {@link #findAmmo(Player, GunDefinition, LoadPlan, int, HolderLookup.Provider)}. Rounds of the
+	 * plan that aren't accepted are passed over.
+	 */
+	public static Optional<AmmoMatch> findAmmo(Player player, List<ResourceKey<AmmoDefinition>> accepted, LoadPlan plan, int position, int capacity,
+											   HolderLookup.Provider registries) {
+		if (accepted.isEmpty()) {
+			return Optional.empty();
+		}
+		Optional<Round> wanted = plan.at(position, capacity).filter(round -> accepted.contains(round.ammo()));
 		boolean free = player.hasInfiniteMaterials();
 		if (free && wanted.isPresent()) {
 			return Optional.of(new AmmoMatch(wanted.get(), Optional.empty()));
 		}
-		Optional<AmmoMatch> found = searchAmmo(player.getInventory(), gun, plan, wanted, registries);
+		Optional<AmmoMatch> found = searchAmmo(player.getInventory(), accepted, plan, wanted, registries);
 		if (found.isPresent()) {
 			return free ? Optional.of(new AmmoMatch(found.get().round(), Optional.empty())) : found;
 		}
-		return free ? Optional.of(new AmmoMatch(new Round(gun.ammo().getFirst()), Optional.empty())) : Optional.empty();
+		return free ? Optional.of(new AmmoMatch(new Round(accepted.getFirst()), Optional.empty())) : Optional.empty();
 	}
 
-	private static Optional<AmmoMatch> searchAmmo(Inventory inventory, GunDefinition gun, LoadPlan plan, Optional<Round> wanted,
+	private static Optional<AmmoMatch> searchAmmo(Inventory inventory, List<ResourceKey<AmmoDefinition>> accepted, LoadPlan plan, Optional<Round> wanted,
 												  HolderLookup.Provider registries) {
 		if (wanted.isPresent()) {
 			Optional<AmmoMatch> match = findExact(inventory, wanted.get(), registries).or(() -> findAnyColor(inventory, wanted.get().ammo(), registries));
@@ -443,18 +549,24 @@ public final class GunLogic {
 			}
 		}
 		for (Round kind : plan.kinds()) {
+			if (!accepted.contains(kind.ammo())) {
+				continue;
+			}
 			Optional<AmmoMatch> match = findExact(inventory, kind, registries);
 			if (match.isPresent()) {
 				return match;
 			}
 		}
 		for (ResourceKey<AmmoDefinition> key : plan.ammoTypes()) {
+			if (!accepted.contains(key)) {
+				continue;
+			}
 			Optional<AmmoMatch> match = findAnyColor(inventory, key, registries);
 			if (match.isPresent()) {
 				return match;
 			}
 		}
-		for (ResourceKey<AmmoDefinition> key : gun.ammo()) {
+		for (ResourceKey<AmmoDefinition> key : accepted) {
 			Optional<AmmoMatch> match = findAnyColor(inventory, key, registries);
 			if (match.isPresent()) {
 				return match;
@@ -592,6 +704,162 @@ public final class GunLogic {
 			GunItem.setState(stack, next);
 		}
 		return true;
+	}
+
+	/**
+	 * A magazine a reload can swap in, and the stack it comes from (empty for players with infinite
+	 * materials, who get a free magazine loaded by the gun's plan when they carry none).
+	 */
+	public record MagazineMatch(ResourceKey<MagazineDefinition> key, MagazineDefinition magazine, MagazineContents contents, Optional<ItemStack> source) {}
+
+	/**
+	 * Finds the magazine the next reload of {@code gun} swaps in: of the magazines in the player's
+	 * inventory that the gun takes and that hold only ammo it fires, the one with the most rounds,
+	 * as long as that is more than the magazine in the gun still holds (ties go to the earlier
+	 * magazine in the gun's list, then the earlier inventory slot). Empty magazines are never
+	 * swapped in.
+	 */
+	public static Optional<MagazineMatch> findMagazine(Player player, GunDefinition gun, GunState state, HolderLookup.Provider registries) {
+		int inGun = state.magazine().isPresent() ? magazineRounds(gun, state) : 0;
+		Inventory inventory = player.getInventory();
+		Optional<MagazineMatch> best = Optional.empty();
+		int bestRank = Integer.MAX_VALUE;
+		for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+			ItemStack candidate = inventory.getItem(slot);
+			Optional<Holder.Reference<MagazineDefinition>> magazine = TffRegistries.magazineFor(registries, candidate);
+			if (magazine.isEmpty()) {
+				continue;
+			}
+			ResourceKey<MagazineDefinition> key = magazine.get().key();
+			int rank = gun.feed().magazines().indexOf(key);
+			MagazineContents contents = candidate.getOrDefault(TffComponents.MAGAZINE_CONTENTS.get(), MagazineContents.EMPTY);
+			if (rank < 0 || contents.rounds() <= inGun || !firesAll(gun, contents)) {
+				continue;
+			}
+			int bestRounds = best.map(match -> match.contents().rounds()).orElse(0);
+			if (contents.rounds() > bestRounds || (contents.rounds() == bestRounds && rank < bestRank)) {
+				best = Optional.of(new MagazineMatch(key, magazine.get().value(), contents, Optional.of(candidate)));
+				bestRank = rank;
+			}
+		}
+		if (best.isPresent() || !player.hasInfiniteMaterials()) {
+			return best;
+		}
+		// Creative: a free magazine of the gun's first type, loaded by its plan.
+		ResourceKey<MagazineDefinition> key = gun.feed().magazines().getFirst();
+		Optional<MagazineDefinition> magazine = TffRegistries.magazine(registries, key);
+		if (magazine.isEmpty() || magazine.get().capacity() <= inGun) {
+			return Optional.empty();
+		}
+		MagazineContents contents = fillFree(player, gun, state, magazine.get(), registries);
+		return contents.rounds() > inGun ? Optional.of(new MagazineMatch(key, magazine.get(), contents, Optional.empty())) : Optional.empty();
+	}
+
+	/** Whether {@code gun} fires every round in {@code contents}. */
+	private static boolean firesAll(GunDefinition gun, MagazineContents contents) {
+		for (GunState.Rounds run : contents.loaded()) {
+			if (!gun.ammo().contains(run.ammo())) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** A full {@code magazine}, loaded by the gun's plan, for players with infinite materials. */
+	private static MagazineContents fillFree(Player player, GunDefinition gun, GunState state, MagazineDefinition magazine, HolderLookup.Provider registries) {
+		List<ResourceKey<AmmoDefinition>> accepted = acceptedBy(gun, magazine);
+		LoadPlan plan = planFor(gun, state.plan());
+		List<Round> rounds = new ArrayList<>(magazine.capacity());
+		for (int position = 0; position < magazine.capacity(); position++) {
+			Optional<AmmoMatch> match = findAmmo(player, accepted, plan, position, magazine.capacity(), registries);
+			if (match.isEmpty()) {
+				break;
+			}
+			rounds.add(match.get().round());
+		}
+		return MagazineContents.EMPTY.with(rounds);
+	}
+
+	/** Ammo types both {@code gun} and {@code magazine} take, in the magazine's order. */
+	public static List<ResourceKey<AmmoDefinition>> acceptedBy(GunDefinition gun, MagazineDefinition magazine) {
+		return magazine.ammo().stream().filter(gun.ammo()::contains).toList();
+	}
+
+	/**
+	 * Ends a magazine reload: the magazine in the gun comes out (keeping the rounds it still holds)
+	 * and the one {@link #findMagazine} finds goes in. A reload that started with a round chambered
+	 * keeps it, on top of the new magazine; an empty reload chambers the new magazine's top round.
+	 *
+	 * @return the gun's state with the new magazine (unchanged if there is none to swap in)
+	 */
+	private static GunState swapMagazine(Player player, GunDefinition gun, GunState state, ServerLevel level) {
+		HolderLookup.Provider registries = level.registryAccess();
+		Optional<MagazineMatch> incoming = findMagazine(player, gun, state, registries);
+		if (incoming.isEmpty()) {
+			return state;
+		}
+		boolean keepChambered = gun.feed().chamber() && !state.reloadEmpty() && state.rounds() > 0;
+		List<GunState.Rounds> outgoing = state.below(keepChambered ? 1 : 0);
+		List<GunState.Rounds> next = new ArrayList<>(incoming.get().contents().loaded());
+		if (keepChambered) {
+			next.add(new GunState.Rounds(state.round().orElseThrow(), 1));
+		}
+		// Take the new magazine first, so the old one can go into the slot it leaves.
+		boolean free = incoming.get().source().isEmpty();
+		incoming.get().source().ifPresent(source -> source.shrink(1));
+		Optional<MagazineDefinition> old = state.magazine().flatMap(key -> TffRegistries.magazine(registries, key));
+		if (old.isPresent()) {
+			if (!free) {
+				ItemStack ejected = new ItemStack(old.get().item());
+				ejected.set(TffComponents.MAGAZINE_CONTENTS.get(), new MagazineContents(outgoing));
+				eject(player, gun, ejected);
+			}
+		} else if (!outgoing.isEmpty() && !free) {
+			// Loose rounds without a magazine (the config just turned magazines on) go back as ammo.
+			int count = 0;
+			for (GunState.Rounds run : outgoing) {
+				count += run.count();
+			}
+			returnRounds(player, outgoing, count, registries);
+		}
+		incoming.get().magazine().swapSound().ifPresent(sound -> level.playSound(null, player.getX(), player.getY(), player.getZ(), sound,
+			SoundSource.PLAYERS, 0.8f, 1f));
+		GunState swapped = state.withMagazine(Optional.of(incoming.get().key())).withLoadedRounds(next);
+		return swapped.withCapacity(capacity(gun, swapped, registries));
+	}
+
+	/** Puts a magazine taken out of the gun where the gun's {@code feed.eject} says. */
+	private static void eject(Player player, GunDefinition gun, ItemStack magazine) {
+		if (gun.feed().eject() == GunDefinition.Eject.GROUND) {
+			player.drop(magazine, false, Prediction.SERVER_ONLY);
+		} else {
+			give(player, magazine);
+		}
+	}
+
+	/** Gives {@code stack} to the player, dropping it at their feet if their inventory is full. */
+	private static void give(Player player, ItemStack stack) {
+		if (!player.getInventory().add(stack) && !stack.isEmpty()) {
+			player.drop(stack, false, Prediction.SERVER_ONLY);
+		}
+	}
+
+	/** Gives back the top {@code count} rounds of {@code runs} (bottom first) as ammo items. */
+	private static void returnRounds(Player player, List<GunState.Rounds> runs, int count, HolderLookup.Provider registries) {
+		int left = count;
+		for (int i = runs.size() - 1; i >= 0 && left > 0; i--) {
+			GunState.Rounds run = runs.get(i);
+			int n = Math.min(left, run.count());
+			left -= n;
+			ItemStack stack = stackOf(registries, run.round());
+			if (stack.isEmpty()) {
+				continue;
+			}
+			int max = stack.getMaxStackSize();
+			for (int given = 0; given < n; given += max) {
+				give(player, stack.copyWithCount(Math.min(max, n - given)));
+			}
+		}
 	}
 
 	/** Rounds of {@code ammo} in the player's inventory, in any colour. */

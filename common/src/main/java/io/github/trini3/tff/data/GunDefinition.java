@@ -23,7 +23,9 @@ import net.minecraft.util.StringRepresentable;
  * animation file.
  *
  * @param ammo               accepted ammo types, in reload preference order
- * @param capacity           rounds held when fully loaded
+ * @param capacity           rounds held when fully loaded, when the gun is loaded straight from the
+ *                           inventory (with magazines, the magazine's capacity counts instead)
+ * @param feed               where reloads take rounds from: the inventory, or detachable magazines
  * @param fireMode           semi (one shot per click) or auto (hold to fire)
  * @param fireInterval       minimum ticks between shots (for a manual action, also between a shot
  *                           and working the action)
@@ -43,6 +45,7 @@ import net.minecraft.util.StringRepresentable;
 public record GunDefinition(
 	List<ResourceKey<AmmoDefinition>> ammo,
 	int capacity,
+	Feed feed,
 	FireMode fireMode,
 	int fireInterval,
 	Action action,
@@ -60,6 +63,7 @@ public record GunDefinition(
 	public static final Codec<GunDefinition> CODEC = RecordCodecBuilder.<GunDefinition>create(i -> i.group(
 		ExtraCodecs.nonEmptyList(ResourceKey.codec(TffRegistries.AMMO).listOf()).fieldOf("ammo").forGetter(GunDefinition::ammo),
 		ExtraCodecs.intRange(1, 1024).fieldOf("capacity").forGetter(GunDefinition::capacity),
+		Feed.CODEC.optionalFieldOf("feed", Feed.DIRECT).forGetter(GunDefinition::feed),
 		FireMode.CODEC.optionalFieldOf("fire_mode", FireMode.SEMI).forGetter(GunDefinition::fireMode),
 		ExtraCodecs.intRange(1, 1200).optionalFieldOf("fire_interval", 10).forGetter(GunDefinition::fireInterval),
 		Action.CODEC.optionalFieldOf("action", Action.AUTOMATIC).forGetter(GunDefinition::action),
@@ -77,6 +81,14 @@ public record GunDefinition(
 	).apply(i, GunDefinition::new)).validate(GunDefinition::validate);
 
 	private static DataResult<GunDefinition> validate(GunDefinition gun) {
+		if (gun.feed().type() == FeedType.MAGAZINE) {
+			if (gun.feed().magazines().isEmpty()) {
+				return DataResult.error(() -> "a gun fed by magazines needs at least one in \"feed.magazines\"");
+			}
+			if (gun.reload().mode() != ReloadMode.MAGAZINE) {
+				return DataResult.error(() -> "a gun fed by magazines needs \"reload.mode\": \"magazine\" (a magazine swap is one step)");
+			}
+		}
 		for (LoadPlan.Preset load : gun.loads()) {
 			for (ResourceKey<AmmoDefinition> ammo : load.plan().ammoTypes()) {
 				if (!gun.ammo().contains(ammo)) {
@@ -99,6 +111,11 @@ public record GunDefinition(
 		return this.action.mode() == ActionMode.MANUAL;
 	}
 
+	/** Whether the definition asks for detachable magazines (the server's config can still turn them off). */
+	public boolean wantsMagazines() {
+		return this.feed.type() == FeedType.MAGAZINE;
+	}
+
 	/** Whether a click during a round-by-round reload ends it with the {@code end} step instead of firing. */
 	public boolean reloadEndsWithStep() {
 		return this.reload.mode() == ReloadMode.PER_ROUND && this.reload.endTicks() > 0;
@@ -119,6 +136,66 @@ public record GunDefinition(
 		public String getSerializedName() {
 			return this.name;
 		}
+	}
+
+	public enum FeedType implements StringRepresentable {
+		/** Reloads take rounds straight from the shooter's inventory into the gun. */
+		DIRECT("direct"),
+		/** Reloads swap in a detachable magazine item, loaded beforehand. */
+		MAGAZINE("magazine");
+
+		public static final Codec<FeedType> CODEC = StringRepresentable.fromEnum(FeedType::values);
+		private final String name;
+
+		FeedType(String name) {
+			this.name = name;
+		}
+
+		@Override
+		public String getSerializedName() {
+			return this.name;
+		}
+	}
+
+	/** Where a magazine taken out of the gun goes. */
+	public enum Eject implements StringRepresentable {
+		/** Into the shooter's inventory (dropped at their feet if it is full). */
+		INVENTORY("inventory"),
+		/** Dropped on the ground, like a speed reload. Its rounds stay in it. */
+		GROUND("ground");
+
+		public static final Codec<Eject> CODEC = StringRepresentable.fromEnum(Eject::values);
+		private final String name;
+
+		Eject(String name) {
+			this.name = name;
+		}
+
+		@Override
+		public String getSerializedName() {
+			return this.name;
+		}
+	}
+
+	/**
+	 * Where reloads take rounds from.
+	 *
+	 * @param type      {@code direct} (rounds from the inventory) or {@code magazine} (swap in a
+	 *                  magazine item)
+	 * @param magazines magazines the gun takes, best first (magazine feed only)
+	 * @param chamber   whether the gun holds a round in its chamber on top of the magazine, so a
+	 *                  reload with a round chambered ends with one more than the magazine holds.
+	 *                  Also makes empty reloads chamber the top round of the new magazine
+	 * @param eject     where the magazine taken out goes; one with rounds left keeps them
+	 */
+	public record Feed(FeedType type, List<ResourceKey<MagazineDefinition>> magazines, boolean chamber, Eject eject) {
+		public static final Feed DIRECT = new Feed(FeedType.DIRECT, List.of(), false, Eject.INVENTORY);
+		public static final Codec<Feed> CODEC = RecordCodecBuilder.create(i -> i.group(
+			FeedType.CODEC.optionalFieldOf("type", FeedType.DIRECT).forGetter(Feed::type),
+			ResourceKey.codec(TffRegistries.MAGAZINE).listOf().optionalFieldOf("magazines", List.of()).forGetter(Feed::magazines),
+			Codec.BOOL.optionalFieldOf("chamber", true).forGetter(Feed::chamber),
+			Eject.CODEC.optionalFieldOf("eject", Eject.INVENTORY).forGetter(Feed::eject)
+		).apply(i, Feed::new));
 	}
 
 	public enum ActionMode implements StringRepresentable {
@@ -187,9 +264,12 @@ public record GunDefinition(
 	 * @param sounds      sounds timed from the start of the reload
 	 * @param roundSounds sounds timed from the start of each further round (per round only)
 	 * @param endSounds   sounds timed from the start of the end step
+	 * @param empty       replaces {@code ticks} and {@code sounds} for a reload that starts with no
+	 *                    round chambered (an empty reload: the gun was fired dry, so the reload also
+	 *                    has to chamber a round). Its animation clip is {@code reload_empty}
 	 */
 	public record Reload(ReloadMode mode, int ticks, int roundTicks, int endTicks, List<SoundCue> sounds, List<SoundCue> roundSounds,
-						 List<SoundCue> endSounds) {
+						 List<SoundCue> endSounds, Optional<Variant> empty) {
 		public static final Codec<Reload> CODEC = RecordCodecBuilder.create(i -> i.group(
 			ReloadMode.CODEC.optionalFieldOf("mode", ReloadMode.MAGAZINE).forGetter(Reload::mode),
 			ExtraCodecs.intRange(1, 1200).fieldOf("ticks").forGetter(Reload::ticks),
@@ -197,13 +277,44 @@ public record GunDefinition(
 			ExtraCodecs.intRange(0, 1200).optionalFieldOf("end_ticks", 0).forGetter(Reload::endTicks),
 			SoundCue.LIST_CODEC.optionalFieldOf("sounds", List.of()).forGetter(Reload::sounds),
 			SoundCue.LIST_CODEC.optionalFieldOf("round_sounds", List.of()).forGetter(Reload::roundSounds),
-			SoundCue.LIST_CODEC.optionalFieldOf("end_sounds", List.of()).forGetter(Reload::endSounds)
+			SoundCue.LIST_CODEC.optionalFieldOf("end_sounds", List.of()).forGetter(Reload::endSounds),
+			Variant.CODEC.optionalFieldOf("empty").forGetter(Reload::empty)
 		).apply(i, Reload::new));
 
-		/** The sounds of reload step {@code step} ({@link GunState#END_STEP} for the end step). */
+		/** The sounds of reload step {@code step} ({@link GunState#END_STEP} for the end step) of a reload with a round chambered. */
 		public List<SoundCue> soundsFor(int step) {
+			return this.soundsFor(step, false);
+		}
+
+		/**
+		 * The sounds of reload step {@code step} ({@link GunState#END_STEP} for the end step).
+		 *
+		 * @param empty whether the reload started with no round chambered
+		 */
+		public List<SoundCue> soundsFor(int step, boolean empty) {
+			if (step == 0 && empty && this.empty.isPresent()) {
+				return this.empty.get().sounds();
+			}
 			return step == GunState.END_STEP ? this.endSounds : step == 0 ? this.sounds : this.roundSounds;
 		}
+
+		/** Length of the first reload step. */
+		public int ticksFor(boolean empty) {
+			return empty && this.empty.isPresent() ? this.empty.get().ticks() : this.ticks;
+		}
+	}
+
+	/**
+	 * Timing and sounds that replace the reload's own for one kind of reload.
+	 *
+	 * @param ticks  length of the first (or only) reload step
+	 * @param sounds sounds timed from its start
+	 */
+	public record Variant(int ticks, List<SoundCue> sounds) {
+		public static final Codec<Variant> CODEC = RecordCodecBuilder.create(i -> i.group(
+			ExtraCodecs.intRange(1, 1200).fieldOf("ticks").forGetter(Variant::ticks),
+			SoundCue.LIST_CODEC.optionalFieldOf("sounds", List.of()).forGetter(Variant::sounds)
+		).apply(i, Variant::new));
 	}
 
 	public record Spread(float hip, float aim) {

@@ -36,13 +36,23 @@ import net.minecraft.util.ExtraCodecs;
  *                     works the action instead of firing. Saved, unlike the times
  * @param cycleStart   game time the shooter started working the action (0 = not working it)
  * @param cycleEnd     game time working the action ends (0 = not working it)
+ * @param magazine     the magazine in the gun, for guns fed by detachable magazines (empty = none
+ *                     in, or a gun loaded straight from the inventory). Its rounds are the loaded
+ *                     rounds, less a chambered round (see {@code GunLogic#magazineRounds})
+ * @param magazineFed  whether the gun is fed by detachable magazines right now: its definition asks
+ *                     for them and the server's config allows them. Copied by the server so the
+ *                     shooter's client predicts the same kind of reload
+ * @param reloadEmpty  whether the reload under way started with no round chambered (an empty
+ *                     reload, which also has to chamber one). Synced, not saved
  */
 public record GunState(List<Rounds> loaded, LoadPlan plan, LoadPlan customPlan, int capacity, long lastShot, long reloadStart,
-					   long reloadEnd, int reloadStep, boolean spent, long cycleStart, long cycleEnd) {
+					   long reloadEnd, int reloadStep, boolean spent, long cycleStart, long cycleEnd,
+					   Optional<ResourceKey<MagazineDefinition>> magazine, boolean magazineFed, boolean reloadEmpty) {
 	public static final long NEVER = Long.MIN_VALUE / 2;
 	/** {@link #reloadStep} of the step that ends a round-by-round reload, such as pushing a bolt home. */
 	public static final int END_STEP = -1;
-	public static final GunState EMPTY = new GunState(List.of(), LoadPlan.DEFAULT, LoadPlan.DEFAULT, 0, NEVER, 0L, 0L, 0, false, 0L, 0L);
+	public static final GunState EMPTY = new GunState(List.of(), LoadPlan.DEFAULT, LoadPlan.DEFAULT, 0, NEVER, 0L, 0L, 0, false, 0L, 0L,
+		Optional.empty(), false, false);
 	/** Most runs of rounds a synced state may hold (the largest capacity a gun can have). */
 	private static final int MAX_RUNS = 1024;
 
@@ -52,30 +62,54 @@ public record GunState(List<Rounds> loaded, LoadPlan plan, LoadPlan customPlan, 
 		LoadPlan.CODEC.optionalFieldOf("custom_plan", LoadPlan.DEFAULT).forGetter(GunState::customPlan),
 		ExtraCodecs.NON_NEGATIVE_INT.optionalFieldOf("capacity", 0).forGetter(GunState::capacity),
 		Codec.BOOL.optionalFieldOf("spent", false).forGetter(GunState::spent),
+		ResourceKey.codec(TffRegistries.MAGAZINE).optionalFieldOf("magazine").forGetter(GunState::magazine),
+		Codec.BOOL.optionalFieldOf("magazine_fed", false).forGetter(GunState::magazineFed),
 		// How earlier 0.2.0 test builds saved things. Read, never written: the ammo type picked for
 		// reloads before load plans, and the rounds (one count of one type) before mixed loads.
 		ResourceKey.codec(TffRegistries.AMMO).optionalFieldOf("selected_ammo").forGetter(state -> Optional.empty()),
 		ExtraCodecs.NON_NEGATIVE_INT.optionalFieldOf("rounds", 0).forGetter(state -> 0),
 		ResourceKey.codec(TffRegistries.AMMO).optionalFieldOf("ammo").forGetter(state -> Optional.empty())
-	).apply(i, (loaded, plan, customPlan, capacity, spent, oldSelected, oldRounds, oldAmmo) -> {
+	).apply(i, (loaded, plan, customPlan, capacity, spent, magazine, magazineFed, oldSelected, oldRounds, oldAmmo) -> {
 		List<Rounds> rounds = loaded.isEmpty() && oldRounds > 0 && oldAmmo.isPresent() ? List.of(new Rounds(oldAmmo.get(), oldRounds)) : loaded;
 		LoadPlan current = plan.isDefault() && oldSelected.isPresent() ? LoadPlan.of(new Round(oldSelected.get())) : plan;
-		return new GunState(rounds, current, customPlan, capacity, NEVER, 0L, 0L, 0, spent, 0L, 0L);
+		return new GunState(rounds, current, customPlan, capacity, NEVER, 0L, 0L, 0, spent, 0L, 0L, magazine, magazineFed, false);
 	}));
 
-	public static final StreamCodec<RegistryFriendlyByteBuf, GunState> STREAM_CODEC = StreamCodec.composite(
-		Rounds.STREAM_CODEC.apply(ByteBufCodecs.list(MAX_RUNS)), GunState::loaded,
-		LoadPlan.STREAM_CODEC, GunState::plan,
-		LoadPlan.STREAM_CODEC, GunState::customPlan,
-		ByteBufCodecs.VAR_INT, GunState::capacity,
-		ByteBufCodecs.VAR_LONG, GunState::lastShot,
-		ByteBufCodecs.VAR_LONG, GunState::reloadStart,
-		ByteBufCodecs.VAR_LONG, GunState::reloadEnd,
-		ByteBufCodecs.VAR_INT, GunState::reloadStep,
-		ByteBufCodecs.BOOL, GunState::spent,
-		ByteBufCodecs.VAR_LONG, GunState::cycleStart,
-		ByteBufCodecs.VAR_LONG, GunState::cycleEnd,
-		GunState::new);
+	private static final StreamCodec<RegistryFriendlyByteBuf, List<Rounds>> LOADED_STREAM_CODEC = Rounds.STREAM_CODEC.apply(ByteBufCodecs.list(MAX_RUNS));
+	private static final StreamCodec<RegistryFriendlyByteBuf, Optional<ResourceKey<MagazineDefinition>>> MAGAZINE_STREAM_CODEC =
+		ByteBufCodecs.optional(ResourceKey.streamCodec(TffRegistries.MAGAZINE));
+
+	// Written out by hand: more fields than StreamCodec.composite takes.
+	public static final StreamCodec<RegistryFriendlyByteBuf, GunState> STREAM_CODEC = StreamCodec.of((buf, state) -> {
+		LOADED_STREAM_CODEC.encode(buf, state.loaded);
+		LoadPlan.STREAM_CODEC.encode(buf, state.plan);
+		LoadPlan.STREAM_CODEC.encode(buf, state.customPlan);
+		ByteBufCodecs.VAR_INT.encode(buf, state.capacity);
+		ByteBufCodecs.VAR_LONG.encode(buf, state.lastShot);
+		ByteBufCodecs.VAR_LONG.encode(buf, state.reloadStart);
+		ByteBufCodecs.VAR_LONG.encode(buf, state.reloadEnd);
+		ByteBufCodecs.VAR_INT.encode(buf, state.reloadStep);
+		ByteBufCodecs.BOOL.encode(buf, state.spent);
+		ByteBufCodecs.VAR_LONG.encode(buf, state.cycleStart);
+		ByteBufCodecs.VAR_LONG.encode(buf, state.cycleEnd);
+		MAGAZINE_STREAM_CODEC.encode(buf, state.magazine);
+		ByteBufCodecs.BOOL.encode(buf, state.magazineFed);
+		ByteBufCodecs.BOOL.encode(buf, state.reloadEmpty);
+	}, buf -> new GunState(
+		LOADED_STREAM_CODEC.decode(buf),
+		LoadPlan.STREAM_CODEC.decode(buf),
+		LoadPlan.STREAM_CODEC.decode(buf),
+		ByteBufCodecs.VAR_INT.decode(buf),
+		ByteBufCodecs.VAR_LONG.decode(buf),
+		ByteBufCodecs.VAR_LONG.decode(buf),
+		ByteBufCodecs.VAR_LONG.decode(buf),
+		ByteBufCodecs.VAR_INT.decode(buf),
+		ByteBufCodecs.BOOL.decode(buf),
+		ByteBufCodecs.VAR_LONG.decode(buf),
+		ByteBufCodecs.VAR_LONG.decode(buf),
+		MAGAZINE_STREAM_CODEC.decode(buf),
+		ByteBufCodecs.BOOL.decode(buf),
+		ByteBufCodecs.BOOL.decode(buf)));
 
 	public GunState {
 		loaded = merge(loaded);
@@ -124,7 +158,7 @@ public record GunState(List<Rounds> loaded, LoadPlan plan, LoadPlan customPlan, 
 	}
 
 	/** Drops empty runs and joins neighbours of the same kind, so equal loads compare equal. */
-	private static List<Rounds> merge(List<Rounds> runs) {
+	public static List<Rounds> merge(List<Rounds> runs) {
 		boolean tidy = true;
 		for (int i = 0; i < runs.size() && tidy; i++) {
 			tidy = runs.get(i).count() > 0 && (i == 0 || !runs.get(i - 1).sameKind(runs.get(i)));
@@ -224,7 +258,7 @@ public record GunState(List<Rounds> loaded, LoadPlan plan, LoadPlan customPlan, 
 
 	private GunState withLoaded(List<Rounds> loaded) {
 		return new GunState(loaded, this.plan, this.customPlan, this.capacity, this.lastShot, this.reloadStart, this.reloadEnd, this.reloadStep,
-			this.spent, this.cycleStart, this.cycleEnd);
+			this.spent, this.cycleStart, this.cycleEnd, this.magazine, this.magazineFed, this.reloadEmpty);
 	}
 
 	/** Replaces whatever is loaded with {@code rounds} rounds of one type (none when {@code ammo} is empty). */
@@ -290,19 +324,19 @@ public record GunState(List<Rounds> loaded, LoadPlan plan, LoadPlan customPlan, 
 			kept = next;
 		}
 		return new GunState(kept, this.plan, this.customPlan, capacity, this.lastShot, this.reloadStart, this.reloadEnd, this.reloadStep,
-			this.spent, this.cycleStart, this.cycleEnd);
+			this.spent, this.cycleStart, this.cycleEnd, this.magazine, this.magazineFed, this.reloadEmpty);
 	}
 
 	/** Sets the order reloads load rounds in. Rounds already loaded stay. */
 	public GunState withPlan(LoadPlan plan) {
 		return new GunState(this.loaded, plan, this.customPlan, this.capacity, this.lastShot, this.reloadStart, this.reloadEnd, this.reloadStep,
-			this.spent, this.cycleStart, this.cycleEnd);
+			this.spent, this.cycleStart, this.cycleEnd, this.magazine, this.magazineFed, this.reloadEmpty);
 	}
 
 	/** Keeps {@code plan} as the shooter's own plan (see {@link #customPlan}). */
 	public GunState withCustomPlan(LoadPlan plan) {
 		return new GunState(this.loaded, this.plan, plan, this.capacity, this.lastShot, this.reloadStart, this.reloadEnd, this.reloadStep,
-			this.spent, this.cycleStart, this.cycleEnd);
+			this.spent, this.cycleStart, this.cycleEnd, this.magazine, this.magazineFed, this.reloadEmpty);
 	}
 
 	/**
@@ -311,7 +345,8 @@ public record GunState(List<Rounds> loaded, LoadPlan plan, LoadPlan customPlan, 
 	 * @param manualAction whether the gun has a manual action, which then needs working before the next shot
 	 */
 	public GunState withShot(long gameTime, boolean manualAction) {
-		return new GunState(this.withoutTopRound(), this.plan, this.customPlan, this.capacity, gameTime, 0L, 0L, 0, manualAction, 0L, 0L);
+		return new GunState(this.withoutTopRound(), this.plan, this.customPlan, this.capacity, gameTime, 0L, 0L, 0, manualAction, 0L, 0L,
+			this.magazine, this.magazineFed, false);
 	}
 
 	/** One round fired at {@code gameTime} from a gun that works its own action. */
@@ -322,13 +357,22 @@ public record GunState(List<Rounds> loaded, LoadPlan plan, LoadPlan customPlan, 
 	/** The trigger was pulled on an empty gun: no round, but the click counts toward the fire rate. */
 	public GunState withDryFire(long gameTime) {
 		return new GunState(List.of(), this.plan, this.customPlan, this.capacity, gameTime, this.reloadStart, this.reloadEnd, this.reloadStep,
-			this.spent, this.cycleStart, this.cycleEnd);
+			this.spent, this.cycleStart, this.cycleEnd, this.magazine, this.magazineFed, this.reloadEmpty);
 	}
 
 	/** Starts reload step {@code step} (0 = the first, {@link #END_STEP} = the end step) running from {@code start} to {@code end}. */
 	public GunState withReload(long start, long end, int step) {
+		return this.withReload(start, end, step, this.reloadEmpty);
+	}
+
+	/**
+	 * Starts reload step {@code step} running from {@code start} to {@code end}.
+	 *
+	 * @param empty whether the reload started with no round chambered (see {@link #reloadEmpty})
+	 */
+	public GunState withReload(long start, long end, int step, boolean empty) {
 		return new GunState(this.loaded, this.plan, this.customPlan, this.capacity, this.lastShot, start, end, step, this.spent,
-			this.cycleStart, this.cycleEnd);
+			this.cycleStart, this.cycleEnd, this.magazine, this.magazineFed, empty);
 	}
 
 	public GunState withReload(long start, long end) {
@@ -336,18 +380,50 @@ public record GunState(List<Rounds> loaded, LoadPlan plan, LoadPlan customPlan, 
 	}
 
 	public GunState withoutReload() {
-		return this.withReload(0L, 0L, 0);
+		return this.withReload(0L, 0L, 0, false);
+	}
+
+	/** Replaces the loaded rounds with {@code loaded} (runs of rounds, bottom first). */
+	public GunState withLoadedRounds(List<Rounds> loaded) {
+		return this.withLoaded(loaded);
+	}
+
+	/** Sets the magazine in the gun (empty = none). The loaded rounds don't change. */
+	public GunState withMagazine(Optional<ResourceKey<MagazineDefinition>> magazine) {
+		return new GunState(this.loaded, this.plan, this.customPlan, this.capacity, this.lastShot, this.reloadStart, this.reloadEnd, this.reloadStep,
+			this.spent, this.cycleStart, this.cycleEnd, magazine, this.magazineFed, this.reloadEmpty);
+	}
+
+	/** Sets whether the gun is fed by detachable magazines right now (see {@link #magazineFed}). */
+	public GunState withMagazineFed(boolean magazineFed) {
+		return new GunState(this.loaded, this.plan, this.customPlan, this.capacity, this.lastShot, this.reloadStart, this.reloadEnd, this.reloadStep,
+			this.spent, this.cycleStart, this.cycleEnd, this.magazine, magazineFed, this.reloadEmpty);
+	}
+
+	/** The rounds below the top {@code keep} rounds, bottom first (what a magazine holds under a chambered round). */
+	public List<Rounds> below(int keep) {
+		List<Rounds> next = new ArrayList<>(this.loaded);
+		int left = keep;
+		while (left > 0 && !next.isEmpty()) {
+			Rounds top = next.removeLast();
+			int removed = Math.min(left, top.count());
+			left -= removed;
+			if (top.count() > removed) {
+				next.add(new Rounds(top.ammo(), top.color(), top.count() - removed));
+			}
+		}
+		return List.copyOf(next);
 	}
 
 	public GunState withSpent(boolean spent) {
 		return new GunState(this.loaded, this.plan, this.customPlan, this.capacity, this.lastShot, this.reloadStart, this.reloadEnd, this.reloadStep,
-			spent, this.cycleStart, this.cycleEnd);
+			spent, this.cycleStart, this.cycleEnd, this.magazine, this.magazineFed, this.reloadEmpty);
 	}
 
 	/** Starts working the action, from {@code start} to {@code end}. */
 	public GunState withCycle(long start, long end) {
 		return new GunState(this.loaded, this.plan, this.customPlan, this.capacity, this.lastShot, this.reloadStart, this.reloadEnd, this.reloadStep,
-			this.spent, start, end);
+			this.spent, start, end, this.magazine, this.magazineFed, this.reloadEmpty);
 	}
 
 	/** Stops working the action. The case stays in (see {@link #spent}) unless {@link #withSpent} takes it out. */

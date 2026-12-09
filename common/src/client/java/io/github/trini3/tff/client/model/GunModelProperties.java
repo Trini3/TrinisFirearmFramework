@@ -3,7 +3,9 @@ package io.github.trini3.tff.client.model;
 import com.mojang.serialization.MapCodec;
 import io.github.trini3.tff.Tff;
 import io.github.trini3.tff.client.platform.TffClientPlatform;
+import io.github.trini3.tff.data.GunState;
 import io.github.trini3.tff.gun.GunItem;
+import io.github.trini3.tff.gun.MagazineItem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.item.properties.conditional.ConditionalItemModelProperty;
@@ -23,7 +25,9 @@ import org.jspecify.annotations.Nullable;
  *   <li>{@code tff:reloading} (condition): a reload is in progress</li>
  *   <li>{@code tff:aiming} (condition): the holder is aiming down sights with this gun</li>
  *   <li>{@code tff:reload_progress} (range_dispatch, 0 to 1): progress of the current reload step</li>
- *   <li>{@code tff:ammo} (range_dispatch): rounds loaded</li>
+ *   <li>{@code tff:ammo} (range_dispatch): rounds loaded (in a gun, or in a magazine item)</li>
+ *   <li>{@code tff:has_magazine} (condition): a gun fed by magazines has one in, or the gun is loaded
+ *       from the inventory (its magazine is part of it)</li>
  *   <li>{@code tff:attachment} (select, with {@code slot}): id of the fitted attachment, see {@link AttachmentProperty}</li>
  * </ul>
  */
@@ -35,6 +39,7 @@ public final class GunModelProperties {
 		TffClientPlatform.INSTANCE.registerConditionalProperty(Tff.id("aiming"), Aiming.MAP_CODEC);
 		TffClientPlatform.INSTANCE.registerRangeProperty(Tff.id("reload_progress"), ReloadProgress.MAP_CODEC);
 		TffClientPlatform.INSTANCE.registerRangeProperty(Tff.id("ammo"), Ammo.MAP_CODEC);
+		TffClientPlatform.INSTANCE.registerConditionalProperty(Tff.id("has_magazine"), HasMagazine.MAP_CODEC);
 		TffClientPlatform.INSTANCE.registerSelectProperty(Tff.id("attachment"), AttachmentProperty.TYPE);
 	}
 
@@ -90,11 +95,26 @@ public final class GunModelProperties {
 
 		@Override
 		public float get(ItemStack stack, @Nullable ClientLevel level, @Nullable ItemOwner owner, int seed) {
-			return GunItem.state(stack).rounds();
+			return stack.getItem() instanceof MagazineItem ? MagazineItem.contents(stack).rounds() : GunItem.state(stack).rounds();
 		}
 
 		@Override
 		public MapCodec<Ammo> type() {
+			return MAP_CODEC;
+		}
+	}
+
+	public record HasMagazine() implements ConditionalItemModelProperty {
+		public static final MapCodec<HasMagazine> MAP_CODEC = MapCodec.unit(new HasMagazine());
+
+		@Override
+		public boolean get(ItemStack stack, @Nullable ClientLevel level, @Nullable LivingEntity owner, int seed, ItemDisplayContext context) {
+			GunState state = GunItem.state(stack);
+			return !state.magazineFed() || state.magazine().isPresent();
+		}
+
+		@Override
+		public MapCodec<HasMagazine> type() {
 			return MAP_CODEC;
 		}
 	}

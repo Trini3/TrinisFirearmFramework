@@ -1,0 +1,17 @@
+{
+  "ammo": ["tff_test:test_ball", "tff_test:test_tracer"],
+  "capacity": 6,
+  "feed": {
+    "type": "magazine",
+    "magazines": ["tff_test:test_magazine", "tff_test:test_drum"]
+  },
+  "fire_interval": 1,
+  "reload": {
+    "mode": "magazine",
+    "ticks": 6,
+    "empty": { "ticks": 10 }
+  },
+  "loads": [
+    { "every": 2, "tracer": "tff_test:test_tracer", "fill": "tff_test:test_ball" }
+  ]
+}
