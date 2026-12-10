@@ -126,6 +126,7 @@ client a little out of step never fires a round it showed as working the bolt.
 | `lifetime` | 60 | Ticks before the projectile disappears |
 | `pierce` | 0 | Extra entities it passes through |
 | `tracer` | none | Makes the rounds tracers that glow in flight (see [Tracers](#tracers)) |
+| `hud_sprite` | `tff:hud/ammo/rifle_round` | GUI sprite of one round in the [ammo display](#ammo-display). `tff:hud/ammo/shotgun_shell` is the other one built in |
 
 Every pellet counts: bullet damage skips the hurt cooldown, so 9 pellets of 5 damage deal 45.
 Bullets hit exact hitboxes. Vanilla widens every target by up to 0.3 blocks for arrows that have
@@ -164,8 +165,9 @@ A gun can take several ammo types, such as the Mosin-Nagant's ball and tracer ro
   topped up with three tracers fire the three tracers first.
 - What a reload loads is the gun's [load plan](#load-plans). Without one it loads the first type
   in the list the shooter has rounds of.
-- The gun's tooltip lists what is loaded, top first ("Next: 1 × 7.62x54R Tracer Round (green)",
-  "Then: 2 × 7.62x54R Round"), and the load plan ("Loads: 1 in 2: ...").
+- The [ammo display](#ammo-display) next to the hotbar shows every round in the gun in firing
+  order. The gun's tooltip only says how many ("3 / 5 rounds") and names the load plan
+  ("Loads: 1 in 2: ...").
 - There is no unloading yet: rounds already in stay until they are fired.
 
 ### Load plans
@@ -197,9 +199,11 @@ Players set the plan in game:
   [Tracers](#tracers)), and every ready-made load.
 - The load plan key (M) opens the load plan screen: **One Kind**, **Every N** (a tracer every N
   rounds, with the tracer and the rounds in between to pick) or **Custom** (any order, slot by
-  slot, up to the gun's capacity or 30 slots, repeating if shorter). Left click a round to go to
-  the next kind, right click to go back. The bottom row shows what a full gun fires. **Done**
-  sets the plan and keeps it as the gun's custom plan, which the switch key then also offers.
+  slot, up to the gun's capacity (a magazine's, for a gun fed by magazines) or 30 slots,
+  repeating if shorter). Left click a round to go to the next kind, right click to go back. The
+  bottom row draws what a full gun (or magazine) fires, first shot on the left, with the
+  [ammo display](#ammo-display)'s sprites. **Done** sets the plan and keeps it as the gun's custom
+  plan, which the switch key then also offers.
 
 A gun's `loads` list holds its ready-made plans. Each is written either as `rounds` (any order) or
 as `every` with `tracer` and `fill`, with an optional `name` (a text component) to show instead of
@@ -274,7 +278,8 @@ rounds that no longer fit, to the player.
 | `fill_sound` | bundle insert | Played for every round pushed in by hand |
 | `swap_sound` | none | Played when a reload takes it. Most guns time their own `reload.sounds` instead |
 
-Its tooltip lists the rounds top first, like a gun's, and its item bar shows how full it is.
+Held, it shows its rounds in the [ammo display](#ammo-display), with what filling it pushes in
+next. Its tooltip says how many rounds it holds and its item bar shows how full it is.
 `tff:ammo` in an item model counts its rounds (for icons that show it full or empty).
 
 #### Chambered and empty reloads
@@ -353,6 +358,44 @@ rounds:
 Names say the colour as a word picked from its hue, drawn in the colour itself: "7.62x54R Tracer
 Round (green)". Rounds in the ammo's own colour have no word. Only tracer ammo has colours: a dyed
 ball round loads as a plain one.
+
+### Ammo display
+
+While a player holds a gun, a strip next to the hotbar (right of it, past the off hand slot or
+attack indicator when one is there) shows every place in the gun with the round in it, in firing
+order: the first to fire on the left, with a small arrow over it. Places keep their spot, like the
+inside of a magazine, so fired rounds leave empty places on the left. The rest of the strip:
+
+- Empty places show, faded, the round the next reload puts there: what the load plan wants, or
+  with no plan the kind the reload would load first. Guns fed by magazines show none (which
+  magazine goes in next isn't known until it does).
+- A gun fed by magazines shows its chamber on the left, set apart by a line, then the magazine in
+  it. With no magazine in, only the chamber shows.
+- On the right, an icon of what the next reload takes: the kind of round, with how many rounds
+  of every type the gun takes the player carries, or the fullest spare magazine, with how many
+  spare magazines with rounds the player carries. Creative players get the icon without a count.
+- Holding a magazine shows its rounds the same way, with what filling it pushes in next (by the
+  load plan of a gun the player carries that takes it).
+- More than 16 places take two rows. Past 32, the strip shows 20 places (two rows of 10) from the
+  next round on, and the count ("37/50"), so it still fits beside the hotbar.
+
+The load plan screen (M) draws its "a full gun fires" row with the same sprites. Each client can
+turn the strip off with `ammo_display` in `config/tff.json`.
+
+Every sprite is a vanilla GUI sprite in `assets/<ns>/textures/gui/sprites/`, so a resource pack can
+redraw any of it, and an ammo type can bring its own with `hud_sprite`:
+
+| Sprite | Meaning |
+|---|---|
+| `<sprite>` | A round, drawn at its own size. The built-in rifle round is 5×14 pixels and the shotgun shell 7×14; rounds of different sizes in one strip are lined up at the bottom |
+| `<sprite>_empty` | The empty place under it, the same size. Missing, the rifle round's is used |
+| `<sprite>_tip` | Tracer ammo only: drawn over the round in grey and tinted with the round's tracer colour, so each colour shows. Missing, no tip is drawn |
+| `tff:hud/ammo/background` | The frame, a nine-slice (16×16, 4-pixel border) |
+| `tff:hud/ammo/next` | The arrow over the next round (7×5) |
+
+To give the sprites other names, write `hud_sprite` out in full:
+`{"sprite": "mymod:hud/slug", "empty": "mymod:hud/slug_empty", "tip": "mymod:hud/slug_tip"}`.
+The built-in sprites are drawn by `tools/textures/gen_hud_ammo.py`.
 
 ### Attachment: `data/<ns>/tff/attachment/<name>.json`
 

@@ -55,8 +55,10 @@ Plan screen (all rebindable under Controls > Firearms). On that screen a gun loa
 a tracer every N rounds, or a custom sequence of up to 30 rounds that repeats; each round can be a
 different ammo type or tracer colour. With a bolt action, the click after each shot works the bolt,
 and a click while loading closes it on the rounds already in. A reload fills the gun so that it fires
-in the planned order, using other rounds you carry when the planned ones run out; the gun's tooltip
-lists what is loaded.
+in the planned order, using other rounds you carry when the planned ones run out.
+Next to the hotbar, the ammo display shows the rounds in the gun you hold in firing order (tracers
+with their colour on the tip), the chamber of a magazine gun, faded rounds where the next reload puts
+them, and what you carry to reload with; holding a magazine shows its rounds the same way.
 Magazines fill while you hold right click with one (following the load plan of a gun you carry), or
 like a bundle: click rounds onto a magazine, and right click it to take the top rounds out. A
 magazine gun's reload swaps in your fullest magazine and gives back the old one with what's left in
@@ -70,6 +72,7 @@ Scopes are fitted at the Attachment Bench; the test shotgun's scope is a spyglas
 
 | Setting | Default | Meaning |
 |---|---|---|
+| `ammo_display` | true | Whether the ammo display shows next to the hotbar (see [Ammo display](docs/GUNS.md#ammo-display)) |
 | `headshot_multiplier` | 1.5 | Damage multiplier for a bullet that hits a head (0 to 100; 1 turns headshots off) |
 | `headshot_sparks` | false | Whether a headshot throws a few critical-hit sparks from where it hit |
 | `magazines` | true | Whether guns whose data asks for detachable magazines use them. Off, they load rounds straight from the inventory like other guns (see [Magazines](docs/GUNS.md#magazines)) |
@@ -77,7 +80,7 @@ Scopes are fitted at the Attachment Bench; the test shotgun's scope is a spyglas
 
 It is read again whenever a world or server starts, and when joining a server, so edits apply
 without restarting the game. The headshot and magazine settings are the server's: in multiplayer, the server's
-file counts. `tracer_lights` is each player's own. Where each mob's head is comes from data files, see
+file counts. `ammo_display` and `tracer_lights` are each player's own. Where each mob's head is comes from data files, see
 [docs/GUNS.md](docs/GUNS.md#headshots).
 
 See [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) for pitfalls and design decisions.

@@ -6,7 +6,6 @@ import io.github.trini3.tff.data.GunState;
 import io.github.trini3.tff.data.LoadPlan;
 import io.github.trini3.tff.registry.TffComponents;
 import io.github.trini3.tff.registry.TffRegistries;
-import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
 import net.minecraft.ChatFormatting;
@@ -119,14 +118,15 @@ public class GunItem extends Item {
 		if (registries == null) {
 			return;
 		}
+		// Just the count and the load plan: the ammo display next to the hotbar shows the rounds,
+		// in firing order, while the gun is held.
 		GunState state = state(stack);
-		List<GunState.Rounds> loaded = state.loaded();
-		for (int i = loaded.size() - 1; i >= 0; i--) {
-			GunState.Rounds run = loaded.get(i);
-			String key = i == loaded.size() - 1 ? "tooltip.tff.rounds_next" : "tooltip.tff.rounds_then";
-			builder.accept(Component.translatable(key, run.count(), RoundNames.roundName(registries, run.round())).withStyle(ChatFormatting.GRAY));
-		}
 		definition(stack, registries).ifPresent(gun -> {
+			if (state.magazineFed() && state.magazine().isEmpty()) {
+				builder.accept(Component.translatable("tooltip.tff.no_magazine").withStyle(ChatFormatting.GRAY));
+			} else {
+				builder.accept(Component.translatable("tooltip.tff.rounds", state.rounds(), GunLogic.capacity(gun, state, registries)).withStyle(ChatFormatting.GRAY));
+			}
 			LoadPlan plan = GunLogic.planFor(gun, state.plan());
 			if (!plan.isDefault()) {
 				builder.accept(Component.translatable("tooltip.tff.load_plan", RoundNames.planName(registries, gun, plan)).withStyle(ChatFormatting.DARK_GRAY));

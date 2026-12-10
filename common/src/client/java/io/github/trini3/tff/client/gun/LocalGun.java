@@ -225,6 +225,18 @@ public final class LocalGun {
 		server = state;
 	}
 
+	/**
+	 * {@code state} (the tracked gun's, from its stack) as the ammo display shows it: less the shots
+	 * the server hasn't confirmed yet, with the load plan we asked for and the chamber we predict.
+	 */
+	public static GunState shownState(GunState state) {
+		GunState shown = withPendingPlan(state);
+		if (pendingShots > 0) {
+			shown = shown.withLoadedRounds(shown.below(pendingShots));
+		}
+		return shown.withSpent(spent);
+	}
+
 	/** {@code state} with the load plan we asked for, if the server hasn't shown it yet. */
 	public static GunState withPendingPlan(GunState state) {
 		if (pendingPlan == null) {

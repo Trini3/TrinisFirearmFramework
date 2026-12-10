@@ -2,7 +2,6 @@ package io.github.trini3.tff.gun;
 
 import io.github.trini3.tff.data.AmmoDefinition;
 import io.github.trini3.tff.data.GunDefinition;
-import io.github.trini3.tff.data.GunState;
 import io.github.trini3.tff.data.LoadPlan;
 import io.github.trini3.tff.data.MagazineContents;
 import io.github.trini3.tff.data.MagazineDefinition;
@@ -135,8 +134,8 @@ public class MagazineItem extends Item {
 	 * The round filling by hand pushes in next: what the load plan of a gun the player carries that
 	 * takes this magazine wants at that place, or whatever ammo the magazine takes that they have.
 	 */
-	private static Optional<GunLogic.AmmoMatch> nextRound(Player player, InteractionHand hand, Holder.Reference<MagazineDefinition> magazine,
-														  MagazineContents contents, HolderLookup.Provider registries) {
+	static Optional<GunLogic.AmmoMatch> nextRound(Player player, InteractionHand hand, Holder.Reference<MagazineDefinition> magazine,
+												  MagazineContents contents, HolderLookup.Provider registries) {
 		List<ResourceKey<AmmoDefinition>> accepted = magazine.value().ammo();
 		LoadPlan plan = LoadPlan.DEFAULT;
 		Optional<GunDefinition> gun = gunFor(player, hand, magazine.key(), registries);
@@ -145,6 +144,16 @@ public class MagazineItem extends Item {
 			plan = GunLogic.planFor(gun.get(), planOf(player, hand, magazine.key(), registries));
 		}
 		return GunLogic.findAmmo(player, accepted, plan, contents.rounds(), magazine.value().capacity(), registries);
+	}
+
+	/**
+	 * The load plan filling the magazine in {@code hand} by hand follows: that of a gun the player
+	 * carries that takes it (see {@link #nextRound}), or the default plan.
+	 */
+	static LoadPlan fillPlan(Player player, InteractionHand hand, Holder.Reference<MagazineDefinition> magazine, HolderLookup.Provider registries) {
+		Optional<ItemStack> gunStack = gunStack(player, hand, magazine.key(), registries);
+		Optional<GunDefinition> gun = gunStack.flatMap(stack -> GunItem.definition(stack, registries));
+		return gun.isPresent() ? GunLogic.planFor(gun.get(), GunItem.state(gunStack.get()).plan()) : LoadPlan.DEFAULT;
 	}
 
 	/** The gun the player carries that takes this magazine: the one in the other hand first, then the first in the inventory. */
@@ -271,15 +280,11 @@ public class MagazineItem extends Item {
 		if (registries == null) {
 			return;
 		}
+		// Just the count: the ammo display next to the hotbar shows the rounds, in order, while the
+		// magazine is held.
 		MagazineContents contents = contents(stack);
 		definition(stack, registries).ifPresent(magazine -> builder.accept(
 			Component.translatable("tooltip.tff.magazine_rounds", contents.rounds(), magazine.value().capacity()).withStyle(ChatFormatting.GRAY)));
-		List<GunState.Rounds> loaded = contents.loaded();
-		for (int i = loaded.size() - 1; i >= 0; i--) {
-			GunState.Rounds run = loaded.get(i);
-			String key = i == loaded.size() - 1 ? "tooltip.tff.rounds_next" : "tooltip.tff.rounds_then";
-			builder.accept(Component.translatable(key, run.count(), RoundNames.roundName(registries, run.round())).withStyle(ChatFormatting.GRAY));
-		}
 	}
 
 	@Override

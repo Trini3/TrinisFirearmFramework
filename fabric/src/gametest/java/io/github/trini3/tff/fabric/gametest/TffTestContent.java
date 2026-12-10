@@ -16,6 +16,9 @@ public final class TffTestContent implements ModInitializer {
 	public static Supplier<GunItem> TEST_MIXED_MAGAZINE;
 	public static Supplier<GunItem> TEST_MAG_RIFLE;
 	public static Supplier<GunItem> TEST_MAG_OPEN_BOLT;
+	/** Big direct-fed guns for the ammo display's two-row (30) and shortened (50) layouts. */
+	public static Supplier<GunItem> TEST_BELT;
+	public static Supplier<GunItem> TEST_BELT_LONG;
 	public static Supplier<MagazineItem> TEST_MAGAZINE;
 	public static Supplier<MagazineItem> TEST_DRUM;
 
@@ -28,6 +31,8 @@ public final class TffTestContent implements ModInitializer {
 		TEST_MIXED_MAGAZINE = TffApi.registerGun(Identifier.fromNamespaceAndPath("tff_test", "test_mixed_magazine"));
 		TEST_MAG_RIFLE = TffApi.registerGun(Identifier.fromNamespaceAndPath("tff_test", "test_mag_rifle"));
 		TEST_MAG_OPEN_BOLT = TffApi.registerGun(Identifier.fromNamespaceAndPath("tff_test", "test_mag_open_bolt"));
+		TEST_BELT = TffApi.registerGun(Identifier.fromNamespaceAndPath("tff_test", "test_belt"));
+		TEST_BELT_LONG = TffApi.registerGun(Identifier.fromNamespaceAndPath("tff_test", "test_belt_long"));
 		TEST_MAGAZINE = TffApi.registerMagazine(Identifier.fromNamespaceAndPath("tff_test", "test_magazine"));
 		TEST_DRUM = TffApi.registerMagazine(Identifier.fromNamespaceAndPath("tff_test", "test_drum"));
 	}

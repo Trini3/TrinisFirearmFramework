@@ -756,7 +756,7 @@ public final class GunLogic {
 	}
 
 	/** Whether {@code gun} fires every round in {@code contents}. */
-	private static boolean firesAll(GunDefinition gun, MagazineContents contents) {
+	static boolean firesAll(GunDefinition gun, MagazineContents contents) {
 		for (GunState.Rounds run : contents.loaded()) {
 			if (!gun.ammo().contains(run.ammo())) {
 				return false;
