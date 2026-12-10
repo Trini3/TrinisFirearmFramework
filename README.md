@@ -60,7 +60,9 @@ Next to the hotbar, the ammo display shows the rounds in the gun you hold in fir
 with their colour on the tip), the chamber of a magazine gun, faded rounds where the next reload puts
 them, and what you carry to reload with; holding a magazine shows its rounds the same way.
 Magazines fill while you hold right click with one (following the load plan of a gun you carry), or
-like a bundle: click rounds onto a magazine, and right click it to take the top rounds out. A
+like a bundle: left click a stack of rounds onto a magazine to push in as many as fit, right click to
+push in just one (so you can hand-load any mix round by round), and right click the magazine with an
+empty cursor to take the top rounds out. A
 magazine gun's reload swaps in your fullest magazine and gives back the old one with what's left in
 it; with a round still chambered it holds one more. Craft the carbine from iron, a tripwire hook,
 planks and a log, and its magazine from five iron ingots and two nuggets.

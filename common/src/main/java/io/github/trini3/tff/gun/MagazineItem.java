@@ -43,9 +43,10 @@ import net.minecraft.world.level.Level;
  *   <li>holding use with it in hand pushes in one round every {@code fill_ticks}, by the load plan
  *       of a gun they carry that takes it (the one in the other hand first), so a plan of tracers
  *       every few rounds fills magazines that way</li>
- *   <li>like a bundle in the inventory: click ammo onto the magazine (or the magazine onto ammo) to
- *       push in as many rounds as fit, and right click it with an empty cursor to take the top
- *       rounds of one kind back out, so players can load any order by hand</li>
+ *   <li>like a bundle in the inventory: left click ammo onto the magazine (or the magazine onto
+ *       ammo) to push in as many rounds as fit, right click to push in just one, so players can
+ *       hand-load any order round by round, and right click the magazine with an empty cursor to
+ *       take the top rounds of one kind back out</li>
  * </ul>
  */
 public class MagazineItem extends Item {
@@ -188,39 +189,44 @@ public class MagazineItem extends Item {
 
 	// Bundle-style clicks in inventories.
 
-	/** The magazine is on the cursor and clicked onto {@code slot}: left click loads the slot's ammo. */
+	/**
+	 * The magazine is on the cursor and clicked onto {@code slot}: left click loads as much of the
+	 * slot's ammo as fits, right click one round of it.
+	 */
 	@Override
 	public boolean overrideStackedOnOther(ItemStack stack, Slot slot, ClickAction action, Player player) {
-		if (action != ClickAction.PRIMARY) {
-			return false;
-		}
 		ItemStack other = slot.getItem();
 		if (other.isEmpty() || !slot.allowModification(player)) {
 			return false;
 		}
-		return loadFrom(stack, other, player);
+		return loadFrom(stack, other, player, action == ClickAction.PRIMARY ? Integer.MAX_VALUE : 1);
 	}
 
 	/**
-	 * Something on the cursor is clicked onto the magazine: left click with ammo loads it, right
-	 * click with an empty cursor takes the top rounds of one kind out.
+	 * Something on the cursor is clicked onto the magazine: left click with ammo loads as much as
+	 * fits, right click with ammo loads one round, and right click with an empty cursor takes the
+	 * top rounds of one kind out.
 	 */
 	@Override
 	public boolean overrideOtherStackedOnMe(ItemStack stack, ItemStack other, Slot slot, ClickAction action, Player player, SlotAccess carried) {
 		if (!slot.allowModification(player)) {
 			return false;
 		}
-		if (action == ClickAction.PRIMARY && !other.isEmpty()) {
-			return loadFrom(stack, other, player);
+		if (!other.isEmpty()) {
+			return loadFrom(stack, other, player, action == ClickAction.PRIMARY ? Integer.MAX_VALUE : 1);
 		}
-		if (action == ClickAction.SECONDARY && other.isEmpty()) {
+		if (action == ClickAction.SECONDARY) {
 			return unloadTop(stack, player, carried);
 		}
 		return false;
 	}
 
-	/** Pushes as many rounds from {@code ammoStack} into the magazine as fit. */
-	private static boolean loadFrom(ItemStack stack, ItemStack ammoStack, Player player) {
+	/**
+	 * Pushes up to {@code most} rounds from {@code ammoStack} into the magazine, as many as fit.
+	 *
+	 * @return false if the magazine doesn't take that ammo, so the click does what it does in vanilla
+	 */
+	private static boolean loadFrom(ItemStack stack, ItemStack ammoStack, Player player, int most) {
 		HolderLookup.Provider registries = player.registryAccess();
 		Optional<Holder.Reference<MagazineDefinition>> magazine = definition(stack, registries);
 		if (magazine.isEmpty()) {
@@ -232,7 +238,7 @@ public class MagazineItem extends Item {
 		}
 		MagazineContents contents = contents(stack);
 		int room = magazine.get().value().capacity() - contents.rounds();
-		int count = Math.min(room, ammoStack.getCount());
+		int count = Math.min(Math.min(room, ammoStack.getCount()), most);
 		if (count <= 0) {
 			player.playSound(SoundEvents.BUNDLE_INSERT_FAIL, 0.8f, 1f);
 			return true;

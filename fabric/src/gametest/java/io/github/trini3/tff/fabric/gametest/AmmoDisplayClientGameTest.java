@@ -42,7 +42,8 @@ import net.minecraft.world.item.ItemStack;
  * showing faded in the empty places, a shot, a reload filling them; the carbine without a
  * magazine, after an empty reload (chambered round set apart), after three shots; a held magazine
  * showing what filling it pushes in; the shotgun empty and loaded; the load plan screen's preview
- * for the Mosin and for the carbine's magazines; the count-only tooltips; 30 and 50 round test
+ * for the Mosin and for the carbine's magazines; the count-only tooltips; hand-loading a magazine
+ * round by round with right clicks in the inventory; 30 and 50 round test
  * guns (two rows, then 20 places and a count); left-handed with something in the off hand;
  * creative (no count); and {@code ammo_display} off. Screenshots go to
  * {@code fabric/build/run/clientGameTest/screenshots}.
@@ -57,6 +58,8 @@ public final class AmmoDisplayClientGameTest implements FabricClientGameTest {
 	private static final int FULL_MAGAZINE = 2;
 	private static final int PARTIAL_MAGAZINE = 3;
 	private static final int SHOTGUN = 4;
+	private static final int BALL_ROUNDS = 5;
+	private static final int GREEN_TRACERS = 6;
 	private static final int BELT = 8;
 	private static final int GREEN = 0x3AFF4A;
 	private static final ResourceKey<AmmoDefinition> BALL = ResourceKey.create(TffRegistries.AMMO, Identifier.fromNamespaceAndPath("mosin", "762x54r"));
@@ -95,6 +98,7 @@ public final class AmmoDisplayClientGameTest implements FabricClientGameTest {
 			shotgun(context, world);
 			planScreens(context, world);
 			tooltips(context);
+			handLoad(context, world);
 			belts(context, world);
 			sides(context, world);
 		}
@@ -235,6 +239,55 @@ public final class AmmoDisplayClientGameTest implements FabricClientGameTest {
 	private static void tooltips(ClientGameTestContext context) {
 		hoverHotbar(context, MOSIN, "ammo_tooltip_mosin");
 		hoverHotbar(context, PARTIAL_MAGAZINE, "ammo_tooltip_magazine");
+	}
+
+	/**
+	 * Hand-loading in the inventory with real clicks: green tracers on the cursor right clicked onto
+	 * the 4-round magazine push in one, then the magazine on the cursor right clicked onto ball
+	 * rounds and onto the tracers pushes in one of each.
+	 */
+	private static void handLoad(ClientGameTestContext context, TestSingleplayerContext world) {
+		context.getInput().pressKey(options -> options.keyInventory);
+		context.waitFor(mc -> mc.gui.screen() instanceof InventoryScreen, 40);
+		context.waitTicks(3);
+		clickHotbar(context, GREEN_TRACERS, InputConstants.MOUSE_BUTTON_LEFT);
+		clickHotbar(context, PARTIAL_MAGAZINE, InputConstants.MOUSE_BUTTON_RIGHT);
+		context.takeScreenshot("ammo_hand_load_tracer");
+		clickHotbar(context, GREEN_TRACERS, InputConstants.MOUSE_BUTTON_LEFT);
+		clickHotbar(context, PARTIAL_MAGAZINE, InputConstants.MOUSE_BUTTON_LEFT);
+		clickHotbar(context, BALL_ROUNDS, InputConstants.MOUSE_BUTTON_RIGHT);
+		clickHotbar(context, GREEN_TRACERS, InputConstants.MOUSE_BUTTON_RIGHT);
+		context.takeScreenshot("ammo_hand_load_magazine_on_cursor");
+		clickHotbar(context, PARTIAL_MAGAZINE, InputConstants.MOUSE_BUTTON_LEFT);
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitFor(mc -> mc.gui.screen() == null, 40);
+		context.waitTicks(3);
+		List<Round> loaded = world.getServer().computeOnServer(server ->
+			AmmoStrip.expand(MagazineItem.contents(player(server).getInventory().getItem(PARTIAL_MAGAZINE)).loaded()));
+		check(loaded.equals(List.of(B, B, B, B, TG, B, TG)), "Hand-loading should push in a green tracer, a ball and a green tracer: " + loaded);
+		int tracersLeft = world.getServer().computeOnServer(server -> player(server).getInventory().getItem(GREEN_TRACERS).getCount());
+		check(tracersLeft == 3, "Two green tracers should have gone in, leaving 3: " + tracersLeft);
+		select(context, PARTIAL_MAGAZINE);
+		context.waitTicks(5);
+		context.takeScreenshot("ammo_hand_loaded");
+		AmmoStrip strip = strip(context);
+		check(strip.rounds() == 7 && loaded(strip).subList(3, 10).equals(List.of(Optional.of(TG), Optional.of(B), Optional.of(TG),
+			Optional.of(B), Optional.of(B), Optional.of(B), Optional.of(B))), "The held magazine should show the hand-loaded rounds: " + strip);
+	}
+
+	/** With the inventory open, clicks a hotbar slot. */
+	private static void clickHotbar(ClientGameTestContext context, int slot, int button) {
+		double[] cursor = context.computeOnClient(mc -> {
+			Window window = mc.getWindow();
+			int left = (window.getGuiScaledWidth() - 176) / 2;
+			int top = (window.getGuiScaledHeight() - 166) / 2;
+			int scale = window.getGuiScale();
+			return new double[] {(left + 16 + 18 * slot) * scale, (top + 150) * scale};
+		});
+		context.getInput().setCursorPos(cursor[0], cursor[1]);
+		context.waitTicks(2);
+		context.getInput().pressMouse(button);
+		context.waitTicks(3);
 	}
 
 	/** Test guns of 30 (two rows) and 50 rounds (only the loaded rounds and a count). */

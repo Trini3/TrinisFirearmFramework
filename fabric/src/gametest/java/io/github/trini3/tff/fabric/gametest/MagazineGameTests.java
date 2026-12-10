@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
@@ -33,6 +34,7 @@ import net.minecraft.world.inventory.ClickAction;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.DyedItemColor;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -55,6 +57,8 @@ public final class MagazineGameTests {
 	private static final ResourceKey<MagazineDefinition> DRUM = magazineKey("test_drum");
 	private static final Round B = new Round(BALL);
 	private static final Round T = new Round(TRACER);
+	private static final int BLUE = 0x4060FF;
+	private static final Round T_BLUE = new Round(TRACER, Optional.of(BLUE));
 
 	private static ResourceKey<MagazineDefinition> magazineKey(String path) {
 		return ResourceKey.create(TffRegistries.MAGAZINE, Identifier.fromNamespaceAndPath("tff_test", path));
@@ -310,6 +314,61 @@ public final class MagazineGameTests {
 		helper.assertTrue(item.overrideOtherStackedOnMe(mag, ItemStack.EMPTY, slot, ClickAction.SECONDARY, player, carried), "right click to unload");
 		helper.assertTrue(cursor[0].is(Items.GLOWSTONE_DUST) && cursor[0].getCount() == 2, "the two tracers come out");
 		helper.assertValueEqual(MagazineItem.contents(mag).rounds(), 3, "balls stay");
+		helper.succeed();
+	}
+
+	/**
+	 * Hand-loading round by round: a right click pushes in one round, from rounds on the cursor or
+	 * with the magazine on the cursor, keeping tracer colours, so any mix can be loaded by hand.
+	 */
+	@GameTest(maxTicks = 20)
+	public void rightClicksLoadOneRound(GameTestHelper helper) {
+		Player player = helper.makeMockServerPlayer(GameType.SURVIVAL);
+		ItemStack mag = new ItemStack(TffTestContent.TEST_MAGAZINE.get());
+		MagazineItem item = (MagazineItem) mag.getItem();
+		SimpleContainer container = new SimpleContainer(1);
+		Slot slot = new Slot(container, 0, 0, 0);
+		// The magazine on the cursor, right clicked onto three ball rounds: one goes in.
+		container.setItem(0, new ItemStack(Items.IRON_NUGGET, 3));
+		helper.assertTrue(item.overrideStackedOnOther(mag, slot, ClickAction.SECONDARY, player), "magazine right clicked onto nuggets");
+		helper.assertValueEqual(MagazineItem.contents(mag).rounds(), 1, "rounds after one right click");
+		helper.assertValueEqual(container.getItem(0).getCount(), 2, "nuggets left in the slot");
+
+		// Rounds on the cursor, right clicked onto the magazine: blue tracer, ball, blue tracer.
+		ItemStack blue = new ItemStack(Items.GLOWSTONE_DUST, 4);
+		blue.set(DataComponents.DYED_COLOR, new DyedItemColor(BLUE));
+		ItemStack balls = new ItemStack(Items.IRON_NUGGET, 2);
+		ItemStack[] cursor = {ItemStack.EMPTY};
+		SlotAccess carried = new SlotAccess() {
+			@Override
+			public ItemStack get() {
+				return cursor[0];
+			}
+
+			@Override
+			public boolean set(ItemStack stack) {
+				cursor[0] = stack;
+				return true;
+			}
+		};
+		container.setItem(0, mag);
+		helper.assertTrue(item.overrideOtherStackedOnMe(mag, blue, slot, ClickAction.SECONDARY, player, carried), "blue tracer right clicked onto the magazine");
+		helper.assertTrue(item.overrideOtherStackedOnMe(mag, balls, slot, ClickAction.SECONDARY, player, carried), "ball right clicked onto the magazine");
+		helper.assertTrue(item.overrideOtherStackedOnMe(mag, blue, slot, ClickAction.SECONDARY, player, carried), "blue tracer right clicked again");
+		helper.assertValueEqual(flatten(MagazineItem.contents(mag).loaded()), List.of(B, T_BLUE, B, T_BLUE), "contents, bottom first");
+		helper.assertValueEqual(blue.getCount(), 2, "blue tracers left on the cursor");
+		helper.assertValueEqual(balls.getCount(), 1, "balls left on the cursor");
+
+		// The last place takes one more; then a full magazine takes the click but nothing goes in.
+		helper.assertTrue(item.overrideOtherStackedOnMe(mag, balls, slot, ClickAction.SECONDARY, player, carried), "the last place");
+		helper.assertTrue(balls.isEmpty(), "the last ball went in");
+		helper.assertTrue(item.overrideOtherStackedOnMe(mag, blue, slot, ClickAction.SECONDARY, player, carried), "a full magazine still takes the click");
+		helper.assertValueEqual(blue.getCount(), 2, "blue tracers after clicking a full magazine");
+		helper.assertValueEqual(MagazineItem.contents(mag).rounds(), 5, "rounds in the full magazine");
+		// What isn't its ammo is left to vanilla (it swaps, as with any item).
+		helper.assertFalse(item.overrideOtherStackedOnMe(mag, new ItemStack(Items.STONE), slot, ClickAction.SECONDARY, player, carried), "stone handled as ammo");
+		container.setItem(0, new ItemStack(Items.STONE));
+		helper.assertFalse(item.overrideStackedOnOther(mag, slot, ClickAction.SECONDARY, player), "magazine right clicked onto stone handled as ammo");
 		helper.succeed();
 	}
 

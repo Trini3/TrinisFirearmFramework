@@ -256,9 +256,11 @@ Players fill magazines like vanilla items:
 - Hold use with a magazine in hand: one round goes in every `fill_ticks`, by the load plan of a
   gun they carry that takes it (the one in the other hand first, then the first in the inventory),
   so the N key and the M screen (see [Load plans](#load-plans)) also decide how magazines are filled.
-- In an inventory, like a bundle: click ammo onto a magazine, or a magazine onto ammo, to push in as
-  many rounds as fit, on top. Right click a magazine with an empty cursor to take its top rounds of
-  one kind back out. That is how to load any order by hand, and how to unload.
+- In an inventory, like a bundle: left click ammo onto a magazine, or a magazine onto ammo, to push
+  in as many rounds as fit, on top. Right click instead to push in just one round, which is how to
+  hand-load any order (say, a blue tracer, two ball rounds, a green tracer) without a load plan.
+  Right click a magazine with an empty cursor to take its top rounds of one kind back out, which is
+  how to unload.
 
 **Packs and configs.** A pack chooses per gun: magazine-fed guns in one content branch, guns
 loaded from the inventory in another. A server can also turn magazines off for every gun with
