@@ -3,7 +3,7 @@
 A gun is one line of Java, a few JSON files of stats, and assets: its parts as ordinary item models,
 an item model of type `tff:gun` that puts them together, and an animation file that moves them.
 The test shotgun is a complete example, and the numbers below come from it. The test Mosin-Nagant
-is the example of a bolt action (see [Manual actions](#manual-actions)).
+is the example of a bolt action (see [Manual actions](#manual-actions)). The test carbine (`carbine` namespace, `TestCarbine.java`, built by `tools/models/gen_carbine.py` and `tools/animations/gen_carbine.py`) is the example of a gun fed by magazines (see [Magazines](#magazines)).
 
 | What | Shotgun file (resources under `common/src/main/resources/`) | Mosin-Nagant file |
 |---|---|---|
@@ -22,6 +22,8 @@ degrees. Guns are modelled like any held item: lying along the Z axis, muzzle to
 ```java
 public static final Supplier<GunItem> RIFLE = TffApi.registerGun(Identifier.fromNamespaceAndPath("mymod", "rifle"));
 public static final Supplier<Item> RIFLE_ROUND = TffApi.registerItem(Identifier.fromNamespaceAndPath("mymod", "rifle_round"), p -> p);
+// Only for guns fed by magazines:
+public static final Supplier<MagazineItem> RIFLE_MAGAZINE = TffApi.registerMagazine(Identifier.fromNamespaceAndPath("mymod", "rifle_magazine"));
 ```
 
 Call these from your mod initializer. `registerGun` makes a gun item whose stats come from
@@ -45,7 +47,11 @@ and they are synced to clients, so the shooter's client predicts its own shots a
 | Field | Default | Meaning |
 |---|---|---|
 | `ammo` | required | Ammo ids the gun takes. A reload loads what the gun's load plan says, or else the first one in this list the shooter has rounds of (see [More than one ammo type](#more-than-one-ammo-type) and [Load plans](#load-plans)) |
-| `capacity` | required | Rounds when full (1 to 1024) |
+| `capacity` | required | Rounds when full (1 to 1024), for a gun loaded from the inventory. A gun fed by magazines holds what its magazine holds instead (plus its chamber), and uses `capacity` when the config turns magazines off |
+| `feed.type` | `direct` | `direct`: reloads take rounds straight from the inventory. `magazine`: reloads swap in a magazine item (see [Magazines](#magazines)) |
+| `feed.magazines` | none | Magazine ids the gun takes, best first (magazine feed only, at least one) |
+| `feed.chamber` | true | Magazine feed: whether the gun holds a round in its chamber on top of the magazine (closed bolt). `false` for open-bolt guns, where every round is in the magazine |
+| `feed.eject` | `inventory` | Where the magazine taken out goes: `inventory` (dropped at the feet when full) or `ground` |
 | `fire_mode` | `semi` | `semi`: one shot per click. `auto`: keeps firing while held |
 | `fire_interval` | 10 | Fewest ticks between shots |
 | `action.mode` | `automatic` | `automatic`: the gun readies the next round itself. `manual`: after every shot the next click works the action (a bolt or a pump) instead of firing |
@@ -58,6 +64,7 @@ and they are synced to clients, so the shooter's client predicts its own shots a
 | `reload.sounds` | none | Sound cues timed from the start of the reload |
 | `reload.round_sounds` | none | Sound cues timed from the start of each further round (per round only) |
 | `reload.end_sounds` | none | Sound cues timed from the start of the closing step |
+| `reload.empty.ticks`, `reload.empty.sounds` | the reload's | Replace `ticks` and `sounds` for an empty reload: one that starts with no round chambered (fired dry, or a spent case in a manual action), so it also has to chamber one. Its clip is `reload_empty` (see [Chambered and empty reloads](#chambered-and-empty-reloads)) |
 | `spread.hip`, `spread.aim` | 4, 1 | Half-angle of the shot cone in degrees, from the hip and aiming. With a patterned ammo it moves the whole pattern instead (see below) |
 | `recoil.pitch` | 2 | Upward camera kick per shot, in degrees |
 | `recoil.yaw` | 0.5 | Largest sideways kick, in degrees (random direction) |
@@ -119,6 +126,7 @@ client a little out of step never fires a round it showed as working the bolt.
 | `lifetime` | 60 | Ticks before the projectile disappears |
 | `pierce` | 0 | Extra entities it passes through |
 | `tracer` | none | Makes the rounds tracers that glow in flight (see [Tracers](#tracers)) |
+| `hud_sprite` | `tff:hud/ammo/rifle_round` | GUI sprite of one round in the [ammo display](#ammo-display). `tff:hud/ammo/shotgun_shell` is the other one built in |
 
 Every pellet counts: bullet damage skips the hurt cooldown, so 9 pellets of 5 damage deal 45.
 Bullets hit exact hitboxes. Vanilla widens every target by up to 0.3 blocks for arrows that have
@@ -157,8 +165,9 @@ A gun can take several ammo types, such as the Mosin-Nagant's ball and tracer ro
   topped up with three tracers fire the three tracers first.
 - What a reload loads is the gun's [load plan](#load-plans). Without one it loads the first type
   in the list the shooter has rounds of.
-- The gun's tooltip lists what is loaded, top first ("Next: 1 × 7.62x54R Tracer Round (green)",
-  "Then: 2 × 7.62x54R Round"), and the load plan ("Loads: 1 in 2: ...").
+- The [ammo display](#ammo-display) next to the hotbar shows every round in the gun in firing
+  order. The gun's tooltip only says how many ("3 / 5 rounds") and names the load plan
+  ("Loads: 1 in 2: ...").
 - There is no unloading yet: rounds already in stay until they are fired.
 
 ### Load plans
@@ -190,9 +199,11 @@ Players set the plan in game:
   [Tracers](#tracers)), and every ready-made load.
 - The load plan key (M) opens the load plan screen: **One Kind**, **Every N** (a tracer every N
   rounds, with the tracer and the rounds in between to pick) or **Custom** (any order, slot by
-  slot, up to the gun's capacity or 30 slots, repeating if shorter). Left click a round to go to
-  the next kind, right click to go back. The bottom row shows what a full gun fires. **Done**
-  sets the plan and keeps it as the gun's custom plan, which the switch key then also offers.
+  slot, up to the gun's capacity (a magazine's, for a gun fed by magazines) or 30 slots,
+  repeating if shorter). Left click a round to go to the next kind, right click to go back. The
+  bottom row draws what a full gun (or magazine) fires, first shot on the left, with the
+  [ammo display](#ammo-display)'s sprites. **Done** sets the plan and keeps it as the gun's custom
+  plan, which the switch key then also offers.
 
 A gun's `loads` list holds its ready-made plans. Each is written either as `rounds` (any order) or
 as `every` with `tracer` and `fill`, with an optional `name` (a text component) to show instead of
@@ -213,6 +224,82 @@ A round is written as the ammo id, or with a colour as
 `ammo` list, and no more rounds than its capacity. Without a name, a load shows as "1 in 2:
 7.62x54R Tracer Round, rest 7.62x54R Round" for the `every` shape, or "custom load (5 rounds)".
 Code can set a plan with `GunLogic.setLoadPlan(player, plan, custom)`.
+
+### Magazines
+
+A gun's `feed` says where its reloads take rounds from. By default (`direct`) they come straight
+from the shooter's inventory, as for the test shotgun and Mosin-Nagant. With `"type": "magazine"`
+the gun takes detachable magazine items instead, and a reload swaps one in:
+
+```json
+"capacity": 31,
+"feed": {"type": "magazine", "magazines": ["mymod:rifle_magazine", "mymod:rifle_drum"]},
+"reload": {"mode": "magazine", "ticks": 40, "empty": {"ticks": 52}}
+```
+
+- A reload takes the magazine with the most rounds the shooter carries, as long as it holds more
+  than the one in the gun still does (empty magazines never go in). Only magazines in the gun's
+  list count, and only if the gun fires every round in them.
+- The old magazine comes out with the rounds it still holds, in their order, and goes into the
+  inventory (or onto the ground with `"eject": "ground"`). Nothing is lost on a partial reload.
+- With a chamber (the default), a reload with a round chambered keeps it on top of the new
+  magazine: a 30-round magazine makes 31. An empty reload chambers the new magazine's top round,
+  so the gun holds 30. Open-bolt guns (`"chamber": false`) keep every round in the magazine.
+- Magazine guns need `"reload": {"mode": "magazine"}`: the swap is one step.
+- Players in creative get a free magazine of the gun's first type, filled by its load plan, when
+  they carry none. The magazine they swapped out is then not handed back.
+- The rounds still carry their kind (ammo type and tracer colour), so a magazine loaded with a
+  tracer every 3rd round fires that way.
+
+Players fill magazines like vanilla items:
+
+- Hold use with a magazine in hand: one round goes in every `fill_ticks`, by the load plan of a
+  gun they carry that takes it (the one in the other hand first, then the first in the inventory),
+  so the N key and the M screen (see [Load plans](#load-plans)) also decide how magazines are filled.
+- In an inventory, like a bundle: left click ammo onto a magazine, or a magazine onto ammo, to push
+  in as many rounds as fit, on top. Right click instead to push in just one round, which is how to
+  hand-load any order (say, a blue tracer, two ball rounds, a green tracer) without a load plan.
+  Right click a magazine with an empty cursor to take its top rounds of one kind back out, which is
+  how to unload.
+
+**Packs and configs.** A pack chooses per gun: magazine-fed guns in one content branch, guns
+loaded from the inventory in another. A server can also turn magazines off for every gun with
+`"magazines": false` in `config/tff.json`: magazine guns then load rounds straight from the
+inventory and hold their `capacity`, so give magazine guns a `capacity` that matches their
+magazine (plus one with a chamber). Switching the setting hands back a magazine in the gun, and any
+rounds that no longer fit, to the player.
+
+#### Magazine: `data/<ns>/tff/magazine/<name>.json`
+
+| Field | Default | Meaning |
+|---|---|---|
+| `item` | required | The magazine item, registered with `TffApi.registerMagazine(id)` (stacks to 1, keeps its rounds in the `tff:magazine_contents` component) |
+| `capacity` | required | Rounds it holds (1 to 1024) |
+| `ammo` | required | Ammo ids it takes. A gun only takes a magazine whose rounds it all fires |
+| `fill_ticks` | 4 | Ticks per round when filling it by holding use |
+| `fill_sound` | bundle insert | Played for every round pushed in by hand |
+| `swap_sound` | none | Played when a reload takes it. Most guns time their own `reload.sounds` instead |
+
+Held, it shows its rounds in the [ammo display](#ammo-display), with what filling it pushes in
+next. Its tooltip says how many rounds it holds and its item bar shows how full it is.
+`tff:ammo` in an item model counts its rounds (for icons that show it full or empty).
+
+#### Chambered and empty reloads
+
+Every reload knows whether the gun had a live round chambered when it started. One that didn't
+is an **empty reload**: the gun was fired dry (or a manual action still holds the spent case), so
+the reload also has to chamber a round, which usually takes longer, sounds different and has its
+own animation (racking the slide or bolt). `reload.empty` gives it its own `ticks` and `sounds`,
+and the `reload_empty` clip plays instead of `reload`. Both work for any gun, magazine-fed or not,
+and fall back to the normal reload when left out. In code, `GunLogic.chambered(gun, state)` says
+whether a round is chambered, `GunLogic.magazineRounds(gun, state)` how many are in the magazine,
+and `GunState#reloadEmpty()` which kind of reload is under way.
+
+Reloads with part of the load left work like this:
+
+- Loaded from the inventory, the rounds still in the gun stay, and the reload tops it up on top of
+  them, place by place by the load plan (see [Load plans](#load-plans)).
+- Fed by magazines, the old magazine keeps its rounds and comes back to the player, as above.
 
 ### Tracers
 
@@ -273,6 +360,44 @@ rounds:
 Names say the colour as a word picked from its hue, drawn in the colour itself: "7.62x54R Tracer
 Round (green)". Rounds in the ammo's own colour have no word. Only tracer ammo has colours: a dyed
 ball round loads as a plain one.
+
+### Ammo display
+
+While a player holds a gun, a strip next to the hotbar (right of it, past the off hand slot or
+attack indicator when one is there) shows every place in the gun with the round in it, in firing
+order: the first to fire on the left, with a small arrow over it. Places keep their spot, like the
+inside of a magazine, so fired rounds leave empty places on the left. The rest of the strip:
+
+- Empty places show, faded, the round the next reload puts there: what the load plan wants, or
+  with no plan the kind the reload would load first. Guns fed by magazines show none (which
+  magazine goes in next isn't known until it does).
+- A gun fed by magazines shows its chamber on the left, set apart by a line, then the magazine in
+  it. With no magazine in, only the chamber shows.
+- On the right, an icon of what the next reload takes: the kind of round, with how many rounds
+  of every type the gun takes the player carries, or the fullest spare magazine, with how many
+  spare magazines with rounds the player carries. Creative players get the icon without a count.
+- Holding a magazine shows its rounds the same way, with what filling it pushes in next (by the
+  load plan of a gun the player carries that takes it).
+- More than 16 places take two rows. Past 32, the strip shows 20 places (two rows of 10) from the
+  next round on, and the count ("37/50"), so it still fits beside the hotbar.
+
+The load plan screen (M) draws its "a full gun fires" row with the same sprites. Each client can
+turn the strip off with `ammo_display` in `config/tff.json`.
+
+Every sprite is a vanilla GUI sprite in `assets/<ns>/textures/gui/sprites/`, so a resource pack can
+redraw any of it, and an ammo type can bring its own with `hud_sprite`:
+
+| Sprite | Meaning |
+|---|---|
+| `<sprite>` | A round, drawn at its own size. The built-in rifle round is 5×14 pixels and the shotgun shell 7×14; rounds of different sizes in one strip are lined up at the bottom |
+| `<sprite>_empty` | The empty place under it, the same size. Missing, the rifle round's is used |
+| `<sprite>_tip` | Tracer ammo only: drawn over the round in grey and tinted with the round's tracer colour, so each colour shows. Missing, no tip is drawn |
+| `tff:hud/ammo/background` | The frame, a nine-slice (16×16, 4-pixel border) |
+| `tff:hud/ammo/next` | The arrow over the next round (7×5) |
+
+To give the sprites other names, write `hud_sprite` out in full:
+`{"sprite": "mymod:hud/slug", "empty": "mymod:hud/slug_empty", "tip": "mymod:hud/slug_tip"}`.
+The built-in sprites are drawn by `tools/textures/gen_hud_ammo.py`.
 
 ### Attachment: `data/<ns>/tff/attachment/<name>.json`
 
@@ -365,6 +490,7 @@ with its bone, `gun` by default.
 | `hidden_by` | none | Hidden while any of these attachments is fitted (iron sights under a scope) |
 | `flash` | false | A muzzle flash, only shown just after a shot |
 | `sight` | none | Eye point while aiming, used instead of the gun's while this attachment part shows |
+| `magazine` | none | A magazine part: `true` for any magazine, or a magazine id to show only that one (an extended magazine). Shown while a magazine is in the gun and during reloads, so the reload clip can swap it. Guns loaded from the inventory always show `true` parts and those of their first magazine |
 
 **Flash.** `tff:item/muzzle_flash` is a ready-made pixel-art flash. A custom one is modelled with
 its base on the model centre (8, 8, 8) and the flame toward -Z. It is moved to the `muzzle` point
@@ -377,7 +503,8 @@ sits just above its hammer, because the single centred hammer would block the fr
 **Model properties.** A `tff:gun` model can sit inside vanilla's `select`, `condition` and
 `range_dispatch` item models like any other, for example to give a gun a different inventory icon
 while it's empty. The framework adds the properties `tff:reloading` and `tff:aiming` (conditions),
-`tff:reload_progress` (0 to 1) and `tff:ammo` (rounds loaded) for `range_dispatch`, and
+`tff:has_magazine` (condition: a magazine is in, or the gun is loaded from the inventory),
+`tff:reload_progress` (0 to 1) and `tff:ammo` (rounds loaded, also in a magazine item) for `range_dispatch`, and
 `tff:attachment` (select, with `"slot": "scope"`, giving the fitted attachment's id).
 
 ## 4. Animation: `assets/<ns>/tff/animations/<name>.json`
@@ -453,6 +580,7 @@ The framework plays clips by name. All are optional.
 | `dry_fire` | Once per trigger pull on an empty gun |
 | `cycle` | While working a manual action, stretched over `action.ticks`. `cycle_aim` replaces it while aiming, if there is one |
 | `reload` | During a reload, stretched over `reload.ticks` |
+| `reload_empty` | Instead of `reload` for an empty reload (no round chambered), stretched over `reload.empty.ticks`. Without it, `reload` plays |
 | `reload_round` | For each further round of a `per_round` reload, stretched over `round_ticks`. Without it, `reload` plays again |
 | `reload_end` | During the closing step of a reload (`end_ticks`), stretched over it |
 

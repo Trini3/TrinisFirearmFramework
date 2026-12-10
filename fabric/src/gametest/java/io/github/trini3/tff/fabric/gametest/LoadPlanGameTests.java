@@ -36,7 +36,6 @@ import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.component.DyedItemColor;
 import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.CraftingRecipe;
@@ -359,33 +358,5 @@ public final class LoadPlanGameTests {
 		}
 		helper.assertValueEqual(colours, List.of(0x3AFF4A, 0xFFD83A, 0xF4F6FF, 0x3A6AFF), "coloured rounds after it");
 		helper.succeed();
-	}
-
-	/** The gun's tooltip names each run's colour and the load plan. */
-	@GameTest
-	public void tooltipShowsColorsAndThePlan(GameTestHelper helper) {
-		ItemStack gun = new ItemStack(TffTestContent.TEST_MIXED_MAGAZINE.get());
-		Player player = magazineShooter(helper, gun);
-		GunItem.setState(gun, GunItem.state(gun).withRoundsLoaded(B, 2).withRoundsLoaded(T_BLUE, 1).withPlan(LoadPlan.every(3, T_BLUE, B)));
-		List<Component> lines = gun.getTooltipLines(Item.TooltipContext.of(helper.getLevel()), player, TooltipFlag.NORMAL);
-		List<String> keys = new ArrayList<>();
-		lines.forEach(line -> collectKeys(line, keys));
-		helper.assertTrue(keys.contains("tooltip.tff.rounds_next"), "next run listed: " + keys);
-		helper.assertTrue(keys.contains("round.tff.colored"), "its colour named: " + keys);
-		helper.assertTrue(keys.contains("color.tff.blue"), "blue: " + keys);
-		helper.assertTrue(keys.contains("tooltip.tff.load_plan") && keys.contains("plan.tff.every"), "the plan: " + keys);
-		helper.succeed();
-	}
-
-	private static void collectKeys(Component component, List<String> keys) {
-		if (component.getContents() instanceof TranslatableContents translatable) {
-			keys.add(translatable.getKey());
-			for (Object arg : translatable.getArgs()) {
-				if (arg instanceof Component nested) {
-					collectKeys(nested, keys);
-				}
-			}
-		}
-		component.getSiblings().forEach(sibling -> collectKeys(sibling, keys));
 	}
 }

@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {"I": "minecraft:iron_ingot", "L": "#minecraft:logs", "T": "minecraft:tripwire_hook", "P": "#minecraft:planks"},
+  "pattern": ["I  ", " IT", " PL"],
+  "result": {"id": "carbine:carbine"}
+}

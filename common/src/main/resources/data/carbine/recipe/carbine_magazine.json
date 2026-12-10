@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {"I": "minecraft:iron_ingot", "N": "minecraft:iron_nugget"},
+  "pattern": ["N N", "I I", "III"],
+  "result": {"id": "carbine:carbine_magazine"}
+}

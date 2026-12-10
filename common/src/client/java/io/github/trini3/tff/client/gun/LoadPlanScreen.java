@@ -5,6 +5,8 @@ import io.github.trini3.tff.data.GunDefinition;
 import io.github.trini3.tff.data.GunState;
 import io.github.trini3.tff.data.LoadPlan;
 import io.github.trini3.tff.data.Round;
+import io.github.trini3.tff.client.hud.AmmoStripRenderer;
+import io.github.trini3.tff.gun.AmmoStrip;
 import io.github.trini3.tff.gun.GunItem;
 import io.github.trini3.tff.gun.GunLogic;
 import io.github.trini3.tff.gun.RoundNames;
@@ -77,6 +79,9 @@ public class LoadPlanScreen extends Screen {
 	private final ResourceKey<GunDefinition> gunKey;
 	private final HolderLookup.Provider registries;
 	private final List<Round> kinds;
+	/** Places the plan counts for: the gun's, or for a gun fed by magazines, its magazine's (see {@link GunLogic#planCapacity}). */
+	private final int capacity;
+	private final boolean magazineFed;
 	private final int slots;
 
 	private Mode mode;
@@ -100,7 +105,9 @@ public class LoadPlanScreen extends Screen {
 		GunState state = LocalGun.withPendingPlan(GunItem.state(stack));
 		LoadPlan plan = GunLogic.planFor(gun, state.plan());
 		this.kinds = kinds(player, gun, plan, state.customPlan(), this.registries);
-		this.slots = Math.max(1, Math.min(gun.capacity(), MAX_SLOTS));
+		this.capacity = Math.max(1, GunLogic.planCapacity(gun, state, this.registries));
+		this.magazineFed = state.magazineFed();
+		this.slots = Math.min(this.capacity, MAX_SLOTS);
 
 		Round next = plan.isDefault()
 			? GunLogic.findAmmo(player, gun, state, this.registries).map(GunLogic.AmmoMatch::round).orElse(this.kinds.getFirst())
@@ -108,7 +115,7 @@ public class LoadPlanScreen extends Screen {
 		this.one = next;
 		this.tracer = this.kinds.stream().filter(this::isTracer).findFirst().orElse(this.kinds.getFirst());
 		this.fill = this.kinds.stream().filter(kind -> !this.isTracer(kind)).findFirst().orElse(this.kinds.getLast());
-		this.every = Math.min(3, Math.max(2, gun.capacity()));
+		this.every = Math.min(3, Math.max(2, this.capacity));
 		LoadPlan shown = plan.isDefault() ? LoadPlan.of(next) : plan;
 		for (int shot = 0; shot < this.slots; shot++) {
 			this.custom.add(shown.forShot(shot).orElse(next));
@@ -221,7 +228,7 @@ public class LoadPlanScreen extends Screen {
 	}
 
 	private void setEvery(int every) {
-		this.every = Math.clamp(every, 2, Math.max(2, Math.min(this.gun.capacity(), LoadPlan.MAX_LENGTH)));
+		this.every = Math.clamp(every, 2, Math.max(2, Math.min(this.capacity, LoadPlan.MAX_LENGTH)));
 	}
 
 	private void setLength(int length) {
@@ -304,19 +311,21 @@ public class LoadPlanScreen extends Screen {
 		this.extractPreview(graphics, cx, this.top + 124);
 	}
 
-	/** What a full gun fires with the plan, first shot on the left: two rows at most. */
+	/**
+	 * What a full gun (or magazine) fires with the plan, first shot on the left, drawn like the
+	 * ammo display next to the hotbar.
+	 */
 	private void extractPreview(GuiGraphicsExtractor graphics, int cx, int y) {
-		LoadPlan plan = this.plan();
-		int shown = Math.min(this.gun.capacity(), MAX_SLOTS);
-		Component label = this.gun.capacity() > shown
-			? Component.translatable("screen.tff.load_plan.preview_more", shown, this.gun.capacity())
-			: Component.translatable("screen.tff.load_plan.preview");
+		Component label = Component.translatable(this.magazineFed ? "screen.tff.load_plan.preview_magazine" : "screen.tff.load_plan.preview");
 		graphics.centeredText(this.font, label, cx, y, LABEL);
-		int left = cx - SLOTS_PER_ROW * 17 / 2;
-		for (int shot = 0; shot < shown; shot++) {
-			Round round = plan.forShot(shot).orElse(this.one);
-			graphics.item(GunLogic.stackOf(this.registries, round), left + shot % SLOTS_PER_ROW * 17, y + 11 + shot / SLOTS_PER_ROW * 17);
-		}
+		AmmoStrip strip = this.preview();
+		AmmoStripRenderer.Layout layout = AmmoStripRenderer.layout(strip, this.registries, this.font, false);
+		AmmoStripRenderer.extract(graphics, this.font, strip, layout, cx - layout.width() / 2, y + 13);
+	}
+
+	/** What a full gun (or magazine) holds with the plan on the screen. */
+	public AmmoStrip preview() {
+		return AmmoStrip.forPlan(this.plan(), this.capacity, this.one);
 	}
 
 	/**

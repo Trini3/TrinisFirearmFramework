@@ -3,7 +3,9 @@ package io.github.trini3.tff.api;
 import io.github.trini3.tff.Tff;
 import io.github.trini3.tff.data.GunDefinition;
 import io.github.trini3.tff.data.GunState;
+import io.github.trini3.tff.data.MagazineContents;
 import io.github.trini3.tff.gun.GunItem;
+import io.github.trini3.tff.gun.MagazineItem;
 import io.github.trini3.tff.platform.TffPlatform;
 import io.github.trini3.tff.registry.TffComponents;
 import io.github.trini3.tff.registry.TffRegistries;
@@ -73,6 +75,23 @@ public final class TffApi {
 				.component(DataComponents.USE_EFFECTS, AIM_EFFECTS)
 				.component(DataComponents.ATTACK_ANIMATION, NO_SWING)
 				.component(DataComponents.INTERACT_ANIMATION, NO_SWING)))));
+	}
+
+	/**
+	 * Registers a magazine item whose definition ({@code data/<namespace>/tff/magazine/<path>.json})
+	 * names it as its {@code item}. It stacks to 1 and starts empty.
+	 */
+	public static Supplier<MagazineItem> registerMagazine(Identifier id) {
+		return registerMagazine(id, UnaryOperator.identity());
+	}
+
+	/** Registers a magazine item with extra item properties. */
+	public static Supplier<MagazineItem> registerMagazine(Identifier id, UnaryOperator<Item.Properties> properties) {
+		return addToCreativeTab(TffPlatform.INSTANCE.register(BuiltInRegistries.ITEM, id, () -> new MagazineItem(properties.apply(
+			new Item.Properties()
+				.setId(ResourceKey.create(Registries.ITEM, id))
+				.stacksTo(1)
+				.component(TffComponents.MAGAZINE_CONTENTS.get(), MagazineContents.EMPTY)))));
 	}
 
 	/**

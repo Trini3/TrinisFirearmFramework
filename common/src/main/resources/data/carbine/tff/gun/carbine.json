@@ -1,0 +1,43 @@
+{
+  "ammo": [
+    "mosin:762x54r",
+    "mosin:762x54r_tracer"
+  ],
+  "capacity": 11,
+  "feed": {
+    "type": "magazine",
+    "magazines": ["carbine:carbine_magazine"],
+    "chamber": true
+  },
+  "fire_mode": "semi",
+  "fire_interval": 4,
+  "reload": {
+    "mode": "magazine",
+    "ticks": 36,
+    "sounds": [
+      {"tick": 10, "sound": {"sound_id": "minecraft:block.iron_trapdoor.open"}, "volume": 0.6, "pitch": 1.7},
+      {"tick": 27, "sound": {"sound_id": "minecraft:block.iron_trapdoor.close"}, "volume": 0.7, "pitch": 1.8}
+    ],
+    "empty": {
+      "ticks": 48,
+      "sounds": [
+        {"tick": 10, "sound": {"sound_id": "minecraft:block.iron_trapdoor.open"}, "volume": 0.6, "pitch": 1.7},
+        {"tick": 27, "sound": {"sound_id": "minecraft:block.iron_trapdoor.close"}, "volume": 0.7, "pitch": 1.8},
+        {"tick": 35, "sound": {"sound_id": "mosin:item.mosin_nagant.bolt_open"}, "pitch": 1.2},
+        {"tick": 38, "sound": {"sound_id": "mosin:item.mosin_nagant.bolt_close"}, "pitch": 1.2}
+      ]
+    }
+  },
+  "spread": {"hip": 3, "aim": 0.3},
+  "recoil": {"pitch": 3, "yaw": 0.8, "recovery": 0.6},
+  "aim": {"zoom": 0.85, "recoil_factor": 0.7},
+  "sounds": {
+    "fire": {"sound_id": "mosin:item.mosin_nagant.fire"},
+    "dry_fire": {"sound_id": "mosin:item.mosin_nagant.dry_fire"}
+  },
+  "muzzle": {"particle": {"type": "minecraft:smoke"}, "count": 4, "speed": 0.03},
+  "damage_multiplier": 0.9,
+  "loads": [
+    {"every": 3, "tracer": "mosin:762x54r_tracer", "fill": "mosin:762x54r"}
+  ]
+}

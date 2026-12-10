@@ -11,5 +11,6 @@
   "speed": 8.0,
   "gravity": 0.01,
   "drag": 0.99,
-  "lifetime": 18
+  "lifetime": 18,
+  "hud_sprite": "tff:hud/ammo/shotgun_shell"
 }

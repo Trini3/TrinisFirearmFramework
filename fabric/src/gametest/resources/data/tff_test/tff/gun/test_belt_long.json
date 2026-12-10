@@ -1,0 +1,6 @@
+{
+  "ammo": ["tff_test:test_ball", "tff_test:test_tracer"],
+  "capacity": 50,
+  "fire_interval": 1,
+  "reload": { "mode": "magazine", "ticks": 4 }
+}

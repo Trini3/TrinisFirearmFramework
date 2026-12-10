@@ -13,8 +13,9 @@
   "itemGroup.tff.firearms": "Firearms",
   "message.tff.ammo_selected": "Loading %s",
   "message.tff.ammo_selected.count": "Loading %s: %s left",
-  "tooltip.tff.rounds_next": "Next: %s × %s",
-  "tooltip.tff.rounds_then": "Then: %s × %s",
+  "tooltip.tff.magazine_rounds": "%s / %s rounds",
+  "tooltip.tff.rounds": "%s / %s rounds",
+  "tooltip.tff.no_magazine": "No magazine",
   "message.tff.one_kind": "%s only takes one kind of round",
   "tooltip.tff.load_plan": "Loads: %s",
   "round.tff.colored": "%s (%s)",
@@ -42,5 +43,5 @@
   "screen.tff.load_plan.length": "Slots",
   "screen.tff.load_plan.length_max": "of %s, then repeats",
   "screen.tff.load_plan.preview": "A full gun fires (first shot on the left):",
-  "screen.tff.load_plan.preview_more": "First %s of %s shots (first on the left):"
+  "screen.tff.load_plan.preview_magazine": "A full magazine fires (first shot on the left):"
 }

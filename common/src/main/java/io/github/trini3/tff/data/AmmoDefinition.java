@@ -1,5 +1,6 @@
 package io.github.trini3.tff.data;
 
+import com.mojang.datafixers.util.Either;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
@@ -33,6 +34,7 @@ import net.minecraft.world.phys.Vec2;
  * @param lifetime     ticks before the projectile disappears
  * @param pierce       extra entities the projectile can pass through
  * @param tracer       makes the rounds tracers: they glow in flight (see {@link Tracer})
+ * @param hudSprite    how a round looks in the ammo display next to the hotbar (see {@link HudSprite})
  */
 public record AmmoDefinition(
 	Holder<Item> item,
@@ -48,7 +50,8 @@ public record AmmoDefinition(
 	float drag,
 	int lifetime,
 	int pierce,
-	Optional<Tracer> tracer
+	Optional<Tracer> tracer,
+	HudSprite hudSprite
 ) {
 	public static final Identifier DEFAULT_BEHAVIOR = Tff.id("bullet");
 	public static final int MAX_PELLETS = 64;
@@ -67,10 +70,11 @@ public record AmmoDefinition(
 		Codec.floatRange(0f, 1f).optionalFieldOf("drag", 0.99f).forGetter(AmmoDefinition::drag),
 		ExtraCodecs.POSITIVE_INT.optionalFieldOf("lifetime", 60).forGetter(AmmoDefinition::lifetime),
 		ExtraCodecs.NON_NEGATIVE_INT.optionalFieldOf("pierce", 0).forGetter(AmmoDefinition::pierce),
-		Tracer.CODEC.optionalFieldOf("tracer").forGetter(AmmoDefinition::tracer)
-	).apply(i, (item, behavior, pellets, pattern, damage, minDamage, start, end, speed, gravity, drag, lifetime, pierce, tracer) ->
+		Tracer.CODEC.optionalFieldOf("tracer").forGetter(AmmoDefinition::tracer),
+		HudSprite.CODEC.optionalFieldOf("hud_sprite", HudSprite.DEFAULT).forGetter(AmmoDefinition::hudSprite)
+	).apply(i, (item, behavior, pellets, pattern, damage, minDamage, start, end, speed, gravity, drag, lifetime, pierce, tracer, hudSprite) ->
 		new AmmoDefinition(item, behavior, pellets.orElse(pattern.isEmpty() ? 1 : pattern.size()), pattern, damage, minDamage.orElse(damage),
-			start, Math.max(start, end), speed, gravity, drag, lifetime, pierce, tracer))
+			start, Math.max(start, end), speed, gravity, drag, lifetime, pierce, tracer, hudSprite))
 	).validate(AmmoDefinition::validate);
 
 	private static DataResult<AmmoDefinition> validate(AmmoDefinition ammo) {
@@ -86,6 +90,36 @@ public record AmmoDefinition(
 
 	public boolean matches(ItemStack stack) {
 		return stack.is(this.item);
+	}
+
+	/**
+	 * The GUI sprites (in {@code assets/<namespace>/textures/gui/sprites/}) that draw one round of
+	 * this ammo in the ammo display and on the load plan screen, all the same size, bullet up:
+	 * {@code sprite} is the round, {@code empty} an empty place for one, drawn under it and where no
+	 * round is, and {@code tip} the painted tip of a tracer round in greys, which the game tints
+	 * with the round's tracer colour and draws over the round (tracer ammo only). Written as just the
+	 * round's sprite id, the others are that id with {@code _empty} and {@code _tip} added.
+	 */
+	public record HudSprite(Identifier sprite, Optional<Identifier> empty, Optional<Identifier> tip) {
+		public static final HudSprite DEFAULT = new HudSprite(Tff.id("hud/ammo/rifle_round"), Optional.empty(), Optional.empty());
+		private static final Codec<HudSprite> FULL_CODEC = RecordCodecBuilder.create(i -> i.group(
+			Identifier.CODEC.fieldOf("sprite").forGetter(HudSprite::sprite),
+			Identifier.CODEC.optionalFieldOf("empty").forGetter(HudSprite::empty),
+			Identifier.CODEC.optionalFieldOf("tip").forGetter(HudSprite::tip)
+		).apply(i, HudSprite::new));
+		public static final Codec<HudSprite> CODEC = Codec.either(Identifier.CODEC, FULL_CODEC).xmap(
+			either -> either.map(id -> new HudSprite(id, Optional.empty(), Optional.empty()), sprite -> sprite),
+			sprite -> sprite.empty.isEmpty() && sprite.tip.isEmpty() ? Either.left(sprite.sprite) : Either.right(sprite));
+
+		/** The empty place for a round. */
+		public Identifier emptySprite() {
+			return this.empty.orElseGet(() -> this.sprite.withSuffix("_empty"));
+		}
+
+		/** The tracer tip, in greys to be tinted. */
+		public Identifier tipSprite() {
+			return this.tip.orElseGet(() -> this.sprite.withSuffix("_tip"));
+		}
 	}
 
 	/**

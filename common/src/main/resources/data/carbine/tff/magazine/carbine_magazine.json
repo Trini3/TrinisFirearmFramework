@@ -1,0 +1,6 @@
+{
+  "item": "carbine:carbine_magazine",
+  "capacity": 10,
+  "ammo": ["mosin:762x54r", "mosin:762x54r_tracer"],
+  "fill_ticks": 4
+}

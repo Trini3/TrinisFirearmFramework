@@ -374,6 +374,8 @@ def pose_gun(animation, view, now=0.0):
             name = "reload_end"
         else:
             name = "reload_round" if view["step"] > 0 and "reload_round" in animation.clips else "reload"
+            if view["step"] == 0 and view.get("empty_reload") and "reload_empty" in animation.clips:
+                name = "reload_empty"
         clip = animation.clips.get(name)
         if clip:
             pose.apply(name, view["reload"] * clip.length, 1.0)
@@ -568,7 +570,7 @@ def main():
     ap.add_argument("--reload", type=float, default=None, help="reload progress 0 to 1")
     ap.add_argument("--attachment", action="append", default=[], help="fitted attachment id, e.g. shotgun:scope")
     ap.add_argument("--reload-sheet", type=int, default=0, help="draw this many reload frames on one sheet")
-    ap.add_argument("--sheet", choices=["reload", "reload_round", "reload_end", "cycle"], help="draw frames of this clip on one sheet")
+    ap.add_argument("--sheet", choices=["reload", "reload_empty", "reload_round", "reload_end", "cycle"], help="draw frames of this clip on one sheet")
     ap.add_argument("--frames", type=int, default=12, help="frames on a --sheet")
     ap.add_argument("--columns", type=int, default=4)
     ap.add_argument("--vanilla-arm", action="store_true", help="also draw vanilla's empty-hand arm (grey) for comparison")
@@ -589,7 +591,8 @@ def main():
             if args.sheet == "cycle":
                 view = dict(base, cycle=progress)
             else:
-                view = dict(base, reload=progress, step={"reload": 0, "reload_round": 1, "reload_end": -1}[args.sheet])
+                step = {"reload": 0, "reload_empty": 0, "reload_round": 1, "reload_end": -1}[args.sheet]
+                view = dict(base, reload=progress, step=step, empty_reload=args.sheet == "reload_empty")
             img = render(gun.quads(view, args.attachment, not args.no_arms) + extra, label="%s %.2fs" % (args.sheet, progress * clip.length))
             frames.append(img.resize((int(WIDTH * args.scale), int(HEIGHT * args.scale))))
         sheet(frames, args.columns).save(args.out)

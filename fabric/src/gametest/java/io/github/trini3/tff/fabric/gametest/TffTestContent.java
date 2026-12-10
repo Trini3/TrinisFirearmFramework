@@ -2,6 +2,7 @@ package io.github.trini3.tff.fabric.gametest;
 
 import io.github.trini3.tff.api.TffApi;
 import io.github.trini3.tff.gun.GunItem;
+import io.github.trini3.tff.gun.MagazineItem;
 import java.util.function.Supplier;
 import net.fabricmc.api.ModInitializer;
 import net.minecraft.resources.Identifier;
@@ -13,6 +14,13 @@ public final class TffTestContent implements ModInitializer {
 	public static Supplier<GunItem> TEST_BOLT;
 	public static Supplier<GunItem> TEST_MIXED;
 	public static Supplier<GunItem> TEST_MIXED_MAGAZINE;
+	public static Supplier<GunItem> TEST_MAG_RIFLE;
+	public static Supplier<GunItem> TEST_MAG_OPEN_BOLT;
+	/** Big direct-fed guns for the ammo display's two-row (30) and shortened (50) layouts. */
+	public static Supplier<GunItem> TEST_BELT;
+	public static Supplier<GunItem> TEST_BELT_LONG;
+	public static Supplier<MagazineItem> TEST_MAGAZINE;
+	public static Supplier<MagazineItem> TEST_DRUM;
 
 	@Override
 	public void onInitialize() {
@@ -21,5 +29,11 @@ public final class TffTestContent implements ModInitializer {
 		TEST_BOLT = TffApi.registerGun(Identifier.fromNamespaceAndPath("tff_test", "test_bolt"));
 		TEST_MIXED = TffApi.registerGun(Identifier.fromNamespaceAndPath("tff_test", "test_mixed"));
 		TEST_MIXED_MAGAZINE = TffApi.registerGun(Identifier.fromNamespaceAndPath("tff_test", "test_mixed_magazine"));
+		TEST_MAG_RIFLE = TffApi.registerGun(Identifier.fromNamespaceAndPath("tff_test", "test_mag_rifle"));
+		TEST_MAG_OPEN_BOLT = TffApi.registerGun(Identifier.fromNamespaceAndPath("tff_test", "test_mag_open_bolt"));
+		TEST_BELT = TffApi.registerGun(Identifier.fromNamespaceAndPath("tff_test", "test_belt"));
+		TEST_BELT_LONG = TffApi.registerGun(Identifier.fromNamespaceAndPath("tff_test", "test_belt_long"));
+		TEST_MAGAZINE = TffApi.registerMagazine(Identifier.fromNamespaceAndPath("tff_test", "test_magazine"));
+		TEST_DRUM = TffApi.registerMagazine(Identifier.fromNamespaceAndPath("tff_test", "test_drum"));
 	}
 }

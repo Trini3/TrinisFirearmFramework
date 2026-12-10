@@ -1,0 +1,6 @@
+{
+  "item": "tff_test:test_magazine",
+  "capacity": 5,
+  "ammo": ["tff_test:test_ball", "tff_test:test_tracer"],
+  "fill_ticks": 2
+}

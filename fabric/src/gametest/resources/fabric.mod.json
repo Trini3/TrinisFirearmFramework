@@ -15,13 +15,17 @@
 			"io.github.trini3.tff.fabric.gametest.HeadshotGameTests",
 			"io.github.trini3.tff.fabric.gametest.ManualActionGameTests",
 			"io.github.trini3.tff.fabric.gametest.AmmoTypeGameTests",
-			"io.github.trini3.tff.fabric.gametest.LoadPlanGameTests"
+			"io.github.trini3.tff.fabric.gametest.LoadPlanGameTests",
+			"io.github.trini3.tff.fabric.gametest.AmmoDisplayGameTests",
+			"io.github.trini3.tff.fabric.gametest.MagazineGameTests"
 		],
 		"fabric-client-gametest": [
 			"io.github.trini3.tff.fabric.gametest.ShotgunClientGameTest",
 			"io.github.trini3.tff.fabric.gametest.MosinClientGameTest",
 			"io.github.trini3.tff.fabric.gametest.TracerClientGameTest",
-			"io.github.trini3.tff.fabric.gametest.ColoredTracerClientGameTest"
+			"io.github.trini3.tff.fabric.gametest.ColoredTracerClientGameTest",
+			"io.github.trini3.tff.fabric.gametest.CarbineClientGameTest",
+			"io.github.trini3.tff.fabric.gametest.AmmoDisplayClientGameTest"
 		]
 	},
 	"depends": {

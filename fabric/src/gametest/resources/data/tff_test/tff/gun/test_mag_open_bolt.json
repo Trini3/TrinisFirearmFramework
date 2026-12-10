@@ -1,0 +1,12 @@
+{
+  "ammo": ["tff_test:test_ball"],
+  "capacity": 5,
+  "feed": {
+    "type": "magazine",
+    "magazines": ["tff_test:test_magazine"],
+    "chamber": false,
+    "eject": "ground"
+  },
+  "fire_interval": 1,
+  "reload": { "mode": "magazine", "ticks": 6 }
+}
