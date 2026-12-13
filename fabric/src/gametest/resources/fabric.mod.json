@@ -25,7 +25,8 @@
 			"io.github.trini3.tff.fabric.gametest.TracerClientGameTest",
 			"io.github.trini3.tff.fabric.gametest.ColoredTracerClientGameTest",
 			"io.github.trini3.tff.fabric.gametest.CarbineClientGameTest",
-			"io.github.trini3.tff.fabric.gametest.AmmoDisplayClientGameTest"
+			"io.github.trini3.tff.fabric.gametest.AmmoDisplayClientGameTest",
+			"io.github.trini3.tff.fabric.gametest.ItemIconClientGameTest"
 		]
 	},
 	"depends": {
