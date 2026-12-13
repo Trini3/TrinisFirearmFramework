@@ -1,0 +1,19 @@
+{
+  "model": {
+    "type": "tff:gun",
+    "transforms": "mosin:item/mosin_nagant",
+    "animation": "mosin:mosin_nagant",
+    "parts": [
+      {"model": "mosin:item/mosin_nagant_body"},
+      {"model": "mosin:item/mosin_nagant_bolt", "bone": "bolt"},
+      {"model": "mosin:item/mosin_nagant_handle", "bone": "handle"},
+      {"model": "mosin:item/mosin_nagant_round", "bone": "round"},
+      {"model": "mosin:item/mosin_nagant_round", "bone": "loading_round"},
+      {"model": "mosin:item/mosin_nagant_case", "bone": "case"},
+      {"model": "tff:item/muzzle_flash", "flash": true}
+    ],
+    "sight": {"bone": "gun", "position": [8, 7.25, -15.4]},
+    "muzzle": {"bone": "gun", "position": [8, 5.33, -16.3]},
+    "flash_ticks": 2
+  }
+}
