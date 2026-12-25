@@ -1,0 +1,5 @@
+{
+  "item": "tff_ammo:test_shared_magazine",
+  "capacity": 5,
+  "ammo": ["tff_ammo:test_shared_a"]
+}

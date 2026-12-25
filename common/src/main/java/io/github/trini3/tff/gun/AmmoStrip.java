@@ -151,7 +151,7 @@ public record AmmoStrip(Optional<Place> chamber, List<Place> places, Optional<Re
 			Optional<ResourceKey<AmmoDefinition>> shownAmmo = all.isEmpty() ? firstAmmo : Optional.of(all.getLast().ammo());
 			return new AmmoStrip(chamber, places(inMagazine, magazine, LoadPlan.DEFAULT), shownAmmo, magazineReserve(player, gun, state, registries));
 		}
-		LoadPlan plan = GunLogic.planFor(gun, state.plan());
+		LoadPlan plan = GunLogic.planFor(gun, state.plan(), registries);
 		Optional<GunLogic.AmmoMatch> next = GunLogic.findAmmo(player, gun, state, registries);
 		LoadPlan planned = plan.isDefault() ? next.map(match -> LoadPlan.of(match.round())).orElse(LoadPlan.DEFAULT) : plan;
 		return new AmmoStrip(Optional.empty(), places(state.loaded(), gun.capacity(), planned), firstAmmo, roundReserve(player, gun.ammo(), next, registries));

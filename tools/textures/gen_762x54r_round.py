@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Draws the 7.62x54R rounds' inventory icons, 16x16 sprites: the ball round
-(mosin:item/762x54r_round) and the tracer round in two layers, the round without its bullet tip
-(mosin:item/762x54r_tracer_round) and the tip alone in grey (mosin:item/762x54r_tracer_round_tip).
+(tff_ammo:item/762x54r_round) and the tracer round in two layers, the round without its bullet tip
+(tff_ammo:item/762x54r_tracer_round) and the tip alone in grey (tff_ammo:item/762x54r_tracer_round_tip).
 The item model tints the tip with the round's tracer colour (a minecraft:dye tint, so dyed rounds
 show their colour), where a real Soviet T-46 tracer has a green tip whatever it burns.
 
@@ -16,7 +16,7 @@ import pathlib
 
 from PIL import Image
 
-TEXTURES = pathlib.Path(__file__).resolve().parents[2] / "common/src/main/resources/assets/mosin/textures/item"
+AMMO = pathlib.Path(__file__).resolve().parents[2] / "ammo"
 
 BRASS = [(122, 82, 26), (176, 128, 44), (212, 162, 66), (238, 204, 120)]  # dark to light
 COPPER = [(112, 54, 30), (160, 84, 46), (196, 112, 64), (226, 152, 102)]
@@ -76,9 +76,9 @@ def draw(layer="ball"):
 
 
 def main():
-    TEXTURES.mkdir(parents=True, exist_ok=True)
-    for name, layer in (("762x54r_round", "ball"), ("762x54r_tracer_round", "body"), ("762x54r_tracer_round_tip", "tip")):
-        out = TEXTURES / f"{name}.png"
+    for folder, name, layer in (("762x54r", "762x54r_round", "ball"), ("762x54r_tracer", "762x54r_tracer_round", "body"),
+                                ("762x54r_tracer", "762x54r_tracer_round_tip", "tip")):
+        out = AMMO / folder / "assets/tff_ammo/textures/item" / f"{name}.png"
         draw(layer).save(out)
         print(out)
 

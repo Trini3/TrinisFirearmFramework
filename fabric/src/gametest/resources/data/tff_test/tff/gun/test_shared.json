@@ -1,0 +1,8 @@
+{
+  "ammo": ["tff_ammo:test_not_installed", "tff_ammo:test_shared_a"],
+  "capacity": 4,
+  "reload": { "mode": "magazine", "ticks": 4 },
+  "loads": [
+    { "every": 2, "tracer": "tff_ammo:test_not_installed", "fill": "tff_ammo:test_shared_a" }
+  ]
+}

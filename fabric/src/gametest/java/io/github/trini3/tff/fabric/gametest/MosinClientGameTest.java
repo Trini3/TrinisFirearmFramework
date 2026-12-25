@@ -4,7 +4,6 @@ import com.mojang.blaze3d.platform.InputConstants;
 import io.github.trini3.tff.client.gun.GunInput;
 import io.github.trini3.tff.client.gun.LocalGun;
 import io.github.trini3.tff.gun.GunItem;
-import io.github.trini3.tff.testgun.TestMosin;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
@@ -56,7 +55,7 @@ public final class MosinClientGameTest implements FabricClientGameTest {
 			world.getServer().runCommand("weather clear");
 			world.getServer().runCommand("difficulty normal");
 			world.getServer().runCommand("give @a mosin:mosin_nagant");
-			world.getServer().runCommand("give @a mosin:762x54r_round " + ROUNDS_GIVEN);
+			world.getServer().runCommand("give @a tff_ammo:762x54r_round " + ROUNDS_GIVEN);
 			context.runOnClient(mc -> mc.options.showSubtitles().set(true));
 			context.waitTicks(20);
 			context.getInput().lookAt(0f, 0f);
@@ -79,7 +78,7 @@ public final class MosinClientGameTest implements FabricClientGameTest {
 			}
 			context.waitTicks(10);
 			expectRounds(context, CAPACITY, "after a full reload");
-			int left = context.computeOnClient(mc -> mc.player.getInventory().countItem(TestMosin.ROUND.get()));
+			int left = context.computeOnClient(mc -> mc.player.getInventory().countItem(TffTestContent.mosinRound()));
 			check(left == ROUNDS_GIVEN - CAPACITY, "Expected " + (ROUNDS_GIVEN - CAPACITY) + " rounds left in the inventory, got " + left);
 			context.takeScreenshot("mosin_hip_loaded");
 

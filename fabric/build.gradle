@@ -2,6 +2,8 @@ plugins {
 	id 'net.fabricmc.fabric-loom'
 }
 
+apply from: rootProject.file('gradle/shared-ammo.gradle')
+
 def common = project(':common')
 
 // Compile common's sources straight into this module: Fabric sees one mod and one jar, and

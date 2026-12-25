@@ -44,8 +44,8 @@ public final class AmmoTypeGameTests {
 	private static final ResourceKey<AmmoDefinition> BALL = ammoKey("tff_test", "test_ball");
 	private static final ResourceKey<AmmoDefinition> TRACER = ammoKey("tff_test", "test_tracer");
 	private static final ResourceKey<AmmoDefinition> SHELL = ammoKey("tff_test", "test_shell");
-	private static final ResourceKey<AmmoDefinition> MOSIN_BALL = ammoKey("mosin", "762x54r");
-	private static final ResourceKey<AmmoDefinition> MOSIN_TRACER = ammoKey("mosin", "762x54r_tracer");
+	private static final ResourceKey<AmmoDefinition> MOSIN_BALL = ammoKey("tff_ammo", "762x54r");
+	private static final ResourceKey<AmmoDefinition> MOSIN_TRACER = ammoKey("tff_ammo", "762x54r_tracer");
 
 	static ResourceKey<AmmoDefinition> ammoKey(String namespace, String path) {
 		return ResourceKey.create(TffRegistries.AMMO, Identifier.fromNamespaceAndPath(namespace, path));
@@ -279,8 +279,8 @@ public final class AmmoTypeGameTests {
 		helper.assertValueEqual(mosin.ammo(), List.of(MOSIN_BALL, MOSIN_TRACER), "ammo types, ball first");
 		AmmoDefinition ball = TffRegistries.ammo(registries, MOSIN_BALL).orElseThrow(() -> helper.assertionException("7.62x54R missing"));
 		AmmoDefinition tracer = TffRegistries.ammo(registries, MOSIN_TRACER).orElseThrow(() -> helper.assertionException("7.62x54R tracer missing"));
-		helper.assertTrue(tracer.matches(new ItemStack(TestMosin.TRACER_ROUND.get())), "takes the tracer round item");
-		helper.assertFalse(tracer.matches(new ItemStack(TestMosin.ROUND.get())), "and not the ball round");
+		helper.assertTrue(tracer.matches(new ItemStack(TffTestContent.mosinTracerRound())), "takes the tracer round item");
+		helper.assertFalse(tracer.matches(new ItemStack(TffTestContent.mosinRound())), "and not the ball round");
 		helper.assertTrue(ball.tracer().isEmpty(), "ball rounds don't glow");
 		AmmoDefinition.Tracer look = tracer.tracer().orElseThrow(() -> helper.assertionException("the tracer round has no tracer"));
 		helper.assertValueEqual(look.color() & 0xFFFFFF, 0xFF4A1C, "red-orange, like real tracers");
@@ -307,17 +307,17 @@ public final class AmmoTypeGameTests {
 
 	@GameTest
 	public void tracerRoundRecipe(GameTestHelper helper) {
-		ResourceKey<Recipe<?>> id = ResourceKey.create(Registries.RECIPE, Identifier.fromNamespaceAndPath("mosin", "762x54r_tracer_round"));
+		ResourceKey<Recipe<?>> id = ResourceKey.create(Registries.RECIPE, Identifier.fromNamespaceAndPath("tff_ammo", "762x54r_tracer_round"));
 		Recipe<?> recipe = helper.getLevel().recipeAccess().byKey(id).orElseThrow(() -> helper.assertionException("tracer round recipe missing")).value();
 		if (!(recipe instanceof CraftingRecipe crafting)) {
 			throw helper.assertionException("not a crafting recipe: " + recipe);
 		}
-		ItemStack round = new ItemStack(TestMosin.ROUND.get());
+		ItemStack round = new ItemStack(TffTestContent.mosinRound());
 		CraftingInput input = CraftingInput.of(3, 2, List.of(round.copy(), round.copy(), new ItemStack(Items.GLOWSTONE_DUST),
 			round.copy(), round.copy(), ItemStack.EMPTY));
 		helper.assertTrue(crafting.matches(input, helper.getLevel()), "4 rounds and glowstone dust");
 		ItemStack result = crafting.assemble(input);
-		helper.assertTrue(result.is(TestMosin.TRACER_ROUND.get()), "makes tracer rounds, not " + result);
+		helper.assertTrue(result.is(TffTestContent.mosinTracerRound()), "makes tracer rounds, not " + result);
 		helper.assertValueEqual(result.getCount(), 4, "one tracer per round");
 		helper.succeed();
 	}

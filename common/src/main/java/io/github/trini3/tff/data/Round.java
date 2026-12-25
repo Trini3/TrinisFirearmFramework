@@ -15,8 +15,8 @@ import net.minecraft.util.ExtraCodecs;
  * One kind of round: an ammo type, and for tracer ammo the colour it burns. Rounds of one ammo
  * type in different colours are different kinds: they load, fire and show apart.
  * <p>
- * In data a round is written as the ammo id ({@code "mosin:762x54r"}), or with a colour as
- * {@code {"ammo": "mosin:762x54r_tracer", "color": "#3AFF4A"}}.
+ * In data a round is written as the ammo id ({@code "tff_ammo:762x54r"}), or with a colour as
+ * {@code {"ammo": "tff_ammo:762x54r_tracer", "color": "#3AFF4A"}}.
  *
  * @param ammo  the ammo type
  * @param color colour as {@code 0xRRGGBB}, only for tracer ammo; empty means the ammo's own

@@ -1,0 +1,63 @@
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+
+// Shared ammo (docs/SHARED_AMMO.md): every folder in ammo/ is built into a small mod of its own,
+// holding only data and textures, and nested in this mod's jar. When several installed gun packs
+// nest the same one, the mod loader loads only the copy with the highest version, so the game
+// never sees a round twice and an updated pack brings its newer round to the others.
+def folders = (rootProject.file('ammo').listFiles() ?: []).findAll { it.directory }.sort { it.name }
+
+def ammoJars = folders.collect { folder ->
+	def id = folder.name
+	def shared = new JsonSlurper().parse(new File(folder, 'shared.json'))
+	if (!(id ==~ /[a-z0-9_]+/)) {
+		throw new GradleException("ammo/${id}: use only a-z, 0-9 and _ in the folder's name, it is part of a mod id")
+	}
+	if (!(shared.version instanceof Integer) || shared.version < 1) {
+		throw new GradleException("ammo/${id}/shared.json: \"version\" must be a whole number, 1 or more")
+	}
+	// Packs share what they keep under the same folder name, so that has to be the round's own name:
+	// one round kept in two differently named folders would be in the game twice.
+	def defined = ['ammo', 'magazine'].collectMany { kind ->
+		fileTree(new File(folder, "data/tff_ammo/tff/${kind}")).matching { include '*.json' }.files*.name
+	}
+	if (defined != ["${id}.json".toString()]) {
+		throw new GradleException("ammo/${id}: must define one round, data/tff_ammo/tff/ammo/${id}.json, or one magazine, data/tff_ammo/tff/magazine/${id}.json. Found: ${defined ?: 'none'}")
+	}
+	// The mod id is what tells the loader that two packs bring the same thing, so it only depends on the folder's name.
+	def modJson = JsonOutput.prettyPrint(JsonOutput.toJson([
+		schemaVersion: 1,
+		id           : "tff_ammo_${id}".toString(),
+		version      : "${shared.version}".toString(),
+		name         : shared.name ?: id,
+		description  : "Ammo shared between gun packs for Trini's Firearm Framework.",
+		environment  : '*',
+		depends      : [tff: '*'],
+		custom       : [modmenu: [badges: ['library'], parent: 'tff']]
+	]))
+	def metadata = tasks.register("sharedAmmoMetadata_${id}") {
+		def output = layout.buildDirectory.dir("shared-ammo/${id}")
+		inputs.property('json', modJson)
+		outputs.dir(output)
+		doLast {
+			output.get().file('fabric.mod.json').asFile.text = modJson
+		}
+	}
+	tasks.register("sharedAmmoJar_${id}", Jar) {
+		archiveBaseName = "tff-ammo-${id}"
+		archiveVersion = "${shared.version}"
+		destinationDirectory = layout.buildDirectory.dir('shared-ammo')
+		from(folder) { exclude 'shared.json' }
+		from(metadata)
+		// The same folder gives the same jar, whichever pack builds it.
+		preserveFileTimestamps = false
+		reproducibleFileOrder = true
+	}
+}
+
+loom.nestJars(tasks.named('jar', Jar), files(ammoJars))
+
+dependencies {
+	// Runs and gametests start from the classpath, where nothing is nested.
+	runtimeOnly files(ammoJars)
+}

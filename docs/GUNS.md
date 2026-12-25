@@ -8,7 +8,7 @@ is the example of a bolt action (see [Manual actions](#manual-actions)). The tes
 | What | Shotgun file (resources under `common/src/main/resources/`) | Mosin-Nagant file |
 |---|---|---|
 | Registration | `common/src/main/java/io/github/trini3/tff/testgun/TestShotgun.java` | `.../testgun/TestMosin.java` |
-| Stats | `data/shotgun/tff/gun/shotgun.json`, `data/shotgun/tff/ammo/buckshot.json`, `data/shotgun/tff/attachment/scope.json` | `data/mosin/tff/gun/mosin_nagant.json`, `data/mosin/tff/ammo/762x54r.json` |
+| Stats | `data/shotgun/tff/gun/shotgun.json`, `data/shotgun/tff/ammo/buckshot.json`, `data/shotgun/tff/attachment/scope.json` | `data/mosin/tff/gun/mosin_nagant.json`; its rounds are [shared ammo](SHARED_AMMO.md), in the repository's `ammo/` folder |
 | Item model | `assets/shotgun/items/shotgun.json` | `assets/mosin/items/mosin_nagant.json` |
 | Part models | `assets/shotgun/models/item/shotgun_*.json`, `scope_on_shotgun.json` | `assets/mosin/models/item/mosin_nagant_*.json` (split by `tools/models/gen_mosin_parts.py`) |
 | Display transforms | `assets/shotgun/models/item/shotgun.json` (the whole, unsplit model) | `assets/mosin/models/item/mosin_nagant.json` |
@@ -33,6 +33,10 @@ walking speed. To point it at another definition or change its item properties, 
 `registerItem` makes. Both list the item in the Firearms creative tab, in call order
 (`addToCreativeTab` lists any other item).
 
+Before making a round, decide whether guns of other packs could fire it too. If so, make it
+[shared ammo](SHARED_AMMO.md) instead: every pack brings a copy, the game only ever has one, and it
+needs no Java.
+
 New kinds of projectile (explosive, incendiary, ...) are registered with
 `TffApi.registerProjectileBehavior(id, behavior)`, implementing `ProjectileBehavior` (`tick`,
 `onHitEntity`, `onHitBlock`; server side only). Ammo picks one by id.
@@ -46,7 +50,7 @@ and they are synced to clients, so the shooter's client predicts its own shots a
 
 | Field | Default | Meaning |
 |---|---|---|
-| `ammo` | required | Ammo ids the gun takes. A reload loads what the gun's load plan says, or else the first one in this list the shooter has rounds of (see [More than one ammo type](#more-than-one-ammo-type) and [Load plans](#load-plans)) |
+| `ammo` | required | Ammo ids the gun takes. A reload loads what the gun's load plan says, or else the first one in this list the shooter has rounds of (see [More than one ammo type](#more-than-one-ammo-type) and [Load plans](#load-plans)). [Shared rounds](SHARED_AMMO.md) that no installed pack brings are ignored |
 | `capacity` | required | Rounds when full (1 to 1024), for a gun loaded from the inventory. A gun fed by magazines holds what its magazine holds instead (plus its chamber), and uses `capacity` when the config turns magazines off |
 | `feed.type` | `direct` | `direct`: reloads take rounds straight from the inventory. `magazine`: reloads swap in a magazine item (see [Magazines](#magazines)) |
 | `feed.magazines` | none | Magazine ids the gun takes, best first (magazine feed only, at least one) |
@@ -156,7 +160,7 @@ blocks off at the target. A zombie is 0.6 blocks wide and 1.95 tall.
 A gun can take several ammo types, such as the Mosin-Nagant's ball and tracer rounds:
 
 ```json
-"ammo": ["mosin:762x54r", "mosin:762x54r_tracer"]
+"ammo": ["tff_ammo:762x54r", "tff_ammo:762x54r_tracer"]
 ```
 
 - Every round is tracked with its kind: its ammo type and, for tracer ammo, the colour it burns in
@@ -211,16 +215,16 @@ a description of the rounds. The Mosin-Nagant's:
 
 ```json
 "loads": [
-  {"every": 2, "tracer": "mosin:762x54r_tracer", "fill": "mosin:762x54r"},
+  {"every": 2, "tracer": "tff_ammo:762x54r_tracer", "fill": "tff_ammo:762x54r"},
   {
     "name": {"translate": "load.mosin.last_round_tracer"},
-    "rounds": ["mosin:762x54r", "mosin:762x54r", "mosin:762x54r", "mosin:762x54r", "mosin:762x54r_tracer"]
+    "rounds": ["tff_ammo:762x54r", "tff_ammo:762x54r", "tff_ammo:762x54r", "tff_ammo:762x54r", "tff_ammo:762x54r_tracer"]
   }
 ]
 ```
 
 A round is written as the ammo id, or with a colour as
-`{"ammo": "mosin:762x54r_tracer", "color": "#3AFF4A"}`. Loads may only use ammo from the gun's
+`{"ammo": "tff_ammo:762x54r_tracer", "color": "#3AFF4A"}`. Loads may only use ammo from the gun's
 `ammo` list, and no more rounds than its capacity. Without a name, a load shows as "1 in 2:
 7.62x54R Tracer Round, rest 7.62x54R Round" for the `every` shape, or "custom load (5 rounds)".
 Code can set a plan with `GunLogic.setLoadPlan(player, plan, custom)`.
@@ -354,7 +358,7 @@ rounds:
   ```json
   "tints": [{"type": "minecraft:constant", "value": -1}, {"type": "minecraft:dye", "default": -46564}]
   ```
-- can be given with a command: `/give @p mosin:762x54r_tracer_round[minecraft:dyed_color=3866442] 16`
+- can be given with a command: `/give @p tff_ammo:762x54r_tracer_round[minecraft:dyed_color=3866442] 16`
   (3866442 is `#3AFF4A`, green).
 
 Names say the colour as a word picked from its hue, drawn in the colour itself: "7.62x54R Tracer

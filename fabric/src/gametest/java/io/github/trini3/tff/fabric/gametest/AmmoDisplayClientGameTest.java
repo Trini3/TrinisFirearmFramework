@@ -62,8 +62,8 @@ public final class AmmoDisplayClientGameTest implements FabricClientGameTest {
 	private static final int GREEN_TRACERS = 6;
 	private static final int BELT = 8;
 	private static final int GREEN = 0x3AFF4A;
-	private static final ResourceKey<AmmoDefinition> BALL = ResourceKey.create(TffRegistries.AMMO, Identifier.fromNamespaceAndPath("mosin", "762x54r"));
-	private static final ResourceKey<AmmoDefinition> TRACER = ResourceKey.create(TffRegistries.AMMO, Identifier.fromNamespaceAndPath("mosin", "762x54r_tracer"));
+	private static final ResourceKey<AmmoDefinition> BALL = ResourceKey.create(TffRegistries.AMMO, Identifier.fromNamespaceAndPath("tff_ammo", "762x54r"));
+	private static final ResourceKey<AmmoDefinition> TRACER = ResourceKey.create(TffRegistries.AMMO, Identifier.fromNamespaceAndPath("tff_ammo", "762x54r_tracer"));
 	private static final ResourceKey<AmmoDefinition> SHELL = ResourceKey.create(TffRegistries.AMMO, Identifier.fromNamespaceAndPath("shotgun", "buckshot"));
 	private static final ResourceKey<AmmoDefinition> TEST_BALL = ResourceKey.create(TffRegistries.AMMO, Identifier.fromNamespaceAndPath("tff_test", "test_ball"));
 	private static final ResourceKey<AmmoDefinition> TEST_TRACER = ResourceKey.create(TffRegistries.AMMO, Identifier.fromNamespaceAndPath("tff_test", "test_tracer"));
@@ -82,8 +82,8 @@ public final class AmmoDisplayClientGameTest implements FabricClientGameTest {
 			world.getServer().runCommand("give @a carbine:carbine");
 			world.getServer().runCommand("give @a carbine:carbine_magazine 2");
 			world.getServer().runCommand("give @a shotgun:shotgun");
-			world.getServer().runCommand("give @a mosin:762x54r_round 20");
-			world.getServer().runCommand("give @a mosin:762x54r_tracer_round[minecraft:dyed_color=" + GREEN + "] 6");
+			world.getServer().runCommand("give @a tff_ammo:762x54r_round 20");
+			world.getServer().runCommand("give @a tff_ammo:762x54r_tracer_round[minecraft:dyed_color=" + GREEN + "] 6");
 			world.getServer().runCommand("give @a shotgun:shell 4");
 			world.getServer().runCommand("give @a tff_test:test_belt");
 			world.getServer().runCommand("give @a minecraft:iron_nugget 64");

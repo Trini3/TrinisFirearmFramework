@@ -16,7 +16,6 @@ import io.github.trini3.tff.gun.RoundNames;
 import io.github.trini3.tff.projectile.BulletEntity;
 import io.github.trini3.tff.registry.TffCreativeTab;
 import io.github.trini3.tff.registry.TffRegistries;
-import io.github.trini3.tff.testgun.TestMosin;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -54,8 +53,8 @@ public final class LoadPlanGameTests {
 	private static final ResourceKey<AmmoDefinition> BALL = ammoKey("tff_test", "test_ball");
 	private static final ResourceKey<AmmoDefinition> TRACER = ammoKey("tff_test", "test_tracer");
 	private static final ResourceKey<AmmoDefinition> SHELL = ammoKey("tff_test", "test_shell");
-	private static final ResourceKey<AmmoDefinition> MOSIN_BALL = ammoKey("mosin", "762x54r");
-	private static final ResourceKey<AmmoDefinition> MOSIN_TRACER = ammoKey("mosin", "762x54r_tracer");
+	private static final ResourceKey<AmmoDefinition> MOSIN_BALL = ammoKey("tff_ammo", "762x54r");
+	private static final ResourceKey<AmmoDefinition> MOSIN_TRACER = ammoKey("tff_ammo", "762x54r_tracer");
 	/** The test tracer's own colour, and the colour its ammo file offers. */
 	private static final int OWN = 0x40FF40;
 	private static final int BLUE = 0x4060FF;
@@ -299,7 +298,7 @@ public final class LoadPlanGameTests {
 
 	@GameTest
 	public void dyeRecipesColorTracerRounds(GameTestHelper helper) {
-		ItemStack plain = new ItemStack(TestMosin.TRACER_ROUND.get());
+		ItemStack plain = new ItemStack(TffTestContent.mosinTracerRound());
 		ItemStack blue = plain.copy();
 		blue.set(DataComponents.DYED_COLOR, new DyedItemColor(0x3A6AFF));
 		// Recipe, dye, colour (0 = none).
@@ -319,7 +318,7 @@ public final class LoadPlanGameTests {
 		};
 		for (Object[] each : cases) {
 			String name = (String) each[0];
-			ResourceKey<Recipe<?>> id = ResourceKey.create(Registries.RECIPE, Identifier.fromNamespaceAndPath("mosin", name));
+			ResourceKey<Recipe<?>> id = ResourceKey.create(Registries.RECIPE, Identifier.fromNamespaceAndPath("tff_ammo", name));
 			Recipe<?> recipe = helper.getLevel().recipeAccess().byKey(id).orElseThrow(() -> helper.assertionException(name + " missing")).value();
 			if (!(recipe instanceof CraftingRecipe crafting)) {
 				throw helper.assertionException(name + " is not a crafting recipe");
@@ -332,7 +331,7 @@ public final class LoadPlanGameTests {
 			CraftingInput input = CraftingInput.of(3, 3, grid);
 			helper.assertTrue(crafting.matches(input, helper.getLevel()), name + " matches 8 rounds around the dye");
 			ItemStack result = crafting.assemble(input);
-			helper.assertTrue(result.is(TestMosin.TRACER_ROUND.get()), name + " makes tracer rounds");
+			helper.assertTrue(result.is(TffTestContent.mosinTracerRound()), name + " makes tracer rounds");
 			helper.assertValueEqual(result.getCount(), 8, name + " count");
 			int colour = (Integer) each[2];
 			DyedItemColor dyed = result.get(DataComponents.DYED_COLOR);
@@ -347,13 +346,13 @@ public final class LoadPlanGameTests {
 		List<ItemStack> items = TffCreativeTab.items(helper.getLevel().registryAccess());
 		int plain = -1;
 		for (int i = 0; i < items.size(); i++) {
-			if (items.get(i).is(TestMosin.TRACER_ROUND.get()) && !items.get(i).has(DataComponents.DYED_COLOR)) {
+			if (items.get(i).is(TffTestContent.mosinTracerRound()) && !items.get(i).has(DataComponents.DYED_COLOR)) {
 				plain = i;
 			}
 		}
 		helper.assertTrue(plain >= 0, "the plain tracer round is in the tab");
 		List<Integer> colours = new ArrayList<>();
-		for (int i = plain + 1; i < items.size() && items.get(i).is(TestMosin.TRACER_ROUND.get()); i++) {
+		for (int i = plain + 1; i < items.size() && items.get(i).is(TffTestContent.mosinTracerRound()); i++) {
 			colours.add(items.get(i).getOrDefault(DataComponents.DYED_COLOR, new DyedItemColor(0)).rgb());
 		}
 		helper.assertValueEqual(colours, List.of(0x3AFF4A, 0xFFD83A, 0xF4F6FF, 0x3A6AFF), "coloured rounds after it");

@@ -6,6 +6,7 @@ import io.github.trini3.tff.data.AmmoDefinition;
 import io.github.trini3.tff.gun.GunItem;
 import io.github.trini3.tff.platform.TffPlatform;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -31,14 +32,18 @@ public final class TffCreativeTab {
 
 	private TffCreativeTab() {}
 
-	/** The registered items, each tracer ammo item followed by a stack in each of its ammo's preset colours. */
+	/**
+	 * The registered items, with {@linkplain SharedAmmo shared ammo} last since it is no one pack's.
+	 * Each tracer ammo item is followed by a stack in each of its ammo's preset colours.
+	 */
 	public static List<ItemStack> items(HolderLookup.Provider registries) {
 		List<AmmoDefinition> tracers = registries.lookup(TffRegistries.AMMO)
 			.map(lookup -> lookup.listElements().map(Holder::value).filter(ammo -> ammo.tracer().isPresent()).toList())
 			.orElse(List.of());
 		List<ItemStack> stacks = new ArrayList<>();
-		for (Supplier<? extends ItemLike> item : TffApi.creativeTabItems()) {
-			ItemStack stack = new ItemStack(item.get());
+		List<ItemStack> items = new ArrayList<>(TffApi.creativeTabItems().stream().map(item -> new ItemStack(item.get())).toList());
+		items.sort(Comparator.comparing(stack -> SharedAmmo.isShared(BuiltInRegistries.ITEM.getKey(stack.getItem()))));
+		for (ItemStack stack : items) {
 			stacks.add(stack);
 			Set<Integer> colors = new LinkedHashSet<>();
 			for (AmmoDefinition ammo : tracers) {

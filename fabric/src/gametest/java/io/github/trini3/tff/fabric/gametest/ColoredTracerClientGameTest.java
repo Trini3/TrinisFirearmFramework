@@ -22,7 +22,6 @@ import io.github.trini3.tff.data.Round;
 import io.github.trini3.tff.projectile.BulletEntity;
 import io.github.trini3.tff.registry.TffEntities;
 import io.github.trini3.tff.registry.TffRegistries;
-import io.github.trini3.tff.testgun.TestMosin;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -51,8 +50,8 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class ColoredTracerClientGameTest implements FabricClientGameTest {
 	private static final int CAPACITY = 5;
-	private static final ResourceKey<AmmoDefinition> BALL_AMMO = ResourceKey.create(TffRegistries.AMMO, Identifier.fromNamespaceAndPath("mosin", "762x54r"));
-	private static final ResourceKey<AmmoDefinition> TRACER_AMMO = ResourceKey.create(TffRegistries.AMMO, Identifier.fromNamespaceAndPath("mosin", "762x54r_tracer"));
+	private static final ResourceKey<AmmoDefinition> BALL_AMMO = ResourceKey.create(TffRegistries.AMMO, Identifier.fromNamespaceAndPath("tff_ammo", "762x54r"));
+	private static final ResourceKey<AmmoDefinition> TRACER_AMMO = ResourceKey.create(TffRegistries.AMMO, Identifier.fromNamespaceAndPath("tff_ammo", "762x54r_tracer"));
 	private static final int GREEN = 0x3AFF4A;
 	private static final int BLUE = 0x3A6AFF;
 	private static final Round B = new Round(BALL_AMMO);
@@ -72,17 +71,17 @@ public final class ColoredTracerClientGameTest implements FabricClientGameTest {
 			world.getServer().runCommand("weather clear");
 			world.getServer().runCommand("difficulty peaceful");
 			world.getServer().runCommand("give @a mosin:mosin_nagant");
-			world.getServer().runCommand("give @a mosin:762x54r_round 10");
-			world.getServer().runCommand("give @a mosin:762x54r_tracer_round 6");
-			world.getServer().runCommand("give @a mosin:762x54r_tracer_round[minecraft:dyed_color=" + GREEN + "] 6");
-			world.getServer().runCommand("give @a mosin:762x54r_tracer_round[minecraft:dyed_color=" + BLUE + "] 6");
+			world.getServer().runCommand("give @a tff_ammo:762x54r_round 10");
+			world.getServer().runCommand("give @a tff_ammo:762x54r_tracer_round 6");
+			world.getServer().runCommand("give @a tff_ammo:762x54r_tracer_round[minecraft:dyed_color=" + GREEN + "] 6");
+			world.getServer().runCommand("give @a tff_ammo:762x54r_tracer_round[minecraft:dyed_color=" + BLUE + "] 6");
 			context.waitTicks(20);
 			context.getInput().lookAt(0f, 0f);
 			context.waitTicks(5);
 			BlockPos home = world.getServer().computeOnServer(server -> player(server).blockPosition());
 			// The tracer rounds' tips show the colour they burn in.
 			context.takeScreenshot("colored_hotbar");
-			check(count(context, TestMosin.TRACER_ROUND.get()) == 18, "Expected 18 tracer rounds in three colours");
+			check(count(context, TffTestContent.mosinTracerRound()) == 18, "Expected 18 tracer rounds in three colours");
 
 			// The switch key goes ball (the default) -> tracer -> green tracer, naming the colour.
 			context.getInput().pressKey(GunInput.switchAmmoKey);

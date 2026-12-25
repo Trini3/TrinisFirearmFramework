@@ -46,7 +46,7 @@ public final class ItemIconClientGameTest implements FabricClientGameTest {
 			world.getServer().runCommand("time set noon");
 			world.getServer().runCommand("difficulty peaceful");
 			for (String give : List.of("mosin:mosin_nagant", "carbine:carbine", "shotgun:shotgun", "carbine:carbine_magazine 2",
-				"mosin:762x54r_round 20", "mosin:762x54r_tracer_round 8", "shotgun:shell 6", "tff:attachment_bench",
+				"tff_ammo:762x54r_round 20", "tff_ammo:762x54r_tracer_round 8", "shotgun:shell 6", "tff:attachment_bench",
 				"tff_test:test_belt", "tff_test:test_gun", "tff_test:test_magazine")) {
 				world.getServer().runCommand("give @a " + give);
 			}

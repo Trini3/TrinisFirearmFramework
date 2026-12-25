@@ -142,7 +142,7 @@ public class MagazineItem extends Item {
 		Optional<GunDefinition> gun = gunFor(player, hand, magazine.key(), registries);
 		if (gun.isPresent()) {
 			accepted = GunLogic.acceptedBy(gun.get(), magazine.value());
-			plan = GunLogic.planFor(gun.get(), planOf(player, hand, magazine.key(), registries));
+			plan = GunLogic.planFor(gun.get(), planOf(player, hand, magazine.key(), registries), registries);
 		}
 		return GunLogic.findAmmo(player, accepted, plan, contents.rounds(), magazine.value().capacity(), registries);
 	}
@@ -154,7 +154,7 @@ public class MagazineItem extends Item {
 	static LoadPlan fillPlan(Player player, InteractionHand hand, Holder.Reference<MagazineDefinition> magazine, HolderLookup.Provider registries) {
 		Optional<ItemStack> gunStack = gunStack(player, hand, magazine.key(), registries);
 		Optional<GunDefinition> gun = gunStack.flatMap(stack -> GunItem.definition(stack, registries));
-		return gun.isPresent() ? GunLogic.planFor(gun.get(), GunItem.state(gunStack.get()).plan()) : LoadPlan.DEFAULT;
+		return gun.isPresent() ? GunLogic.planFor(gun.get(), GunItem.state(gunStack.get()).plan(), registries) : LoadPlan.DEFAULT;
 	}
 
 	/** The gun the player carries that takes this magazine: the one in the other hand first, then the first in the inventory. */
