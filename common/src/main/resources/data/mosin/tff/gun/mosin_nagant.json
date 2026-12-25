@@ -1,7 +1,7 @@
 {
   "ammo": [
-    "mosin:762x54r",
-    "mosin:762x54r_tracer"
+    "tff_ammo:762x54r",
+    "tff_ammo:762x54r_tracer"
   ],
   "capacity": 5,
   "fire_mode": "semi",
@@ -55,10 +55,10 @@
     "speed": 0.03
   },
   "loads": [
-    {"every": 2, "tracer": "mosin:762x54r_tracer", "fill": "mosin:762x54r"},
+    {"every": 2, "tracer": "tff_ammo:762x54r_tracer", "fill": "tff_ammo:762x54r"},
     {
       "name": {"translate": "load.mosin.last_round_tracer"},
-      "rounds": ["mosin:762x54r", "mosin:762x54r", "mosin:762x54r", "mosin:762x54r", "mosin:762x54r_tracer"]
+      "rounds": ["tff_ammo:762x54r", "tff_ammo:762x54r", "tff_ammo:762x54r", "tff_ammo:762x54r", "tff_ammo:762x54r_tracer"]
     }
   ]
 }

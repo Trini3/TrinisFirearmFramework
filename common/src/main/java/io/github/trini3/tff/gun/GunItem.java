@@ -127,7 +127,7 @@ public class GunItem extends Item {
 			} else {
 				builder.accept(Component.translatable("tooltip.tff.rounds", state.rounds(), GunLogic.capacity(gun, state, registries)).withStyle(ChatFormatting.GRAY));
 			}
-			LoadPlan plan = GunLogic.planFor(gun, state.plan());
+			LoadPlan plan = GunLogic.planFor(gun, state.plan(), registries);
 			if (!plan.isDefault()) {
 				builder.accept(Component.translatable("tooltip.tff.load_plan", RoundNames.planName(registries, gun, plan)).withStyle(ChatFormatting.DARK_GRAY));
 			}

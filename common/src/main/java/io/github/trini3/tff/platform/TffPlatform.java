@@ -59,4 +59,16 @@ public interface TffPlatform {
 
 	/** The folder config files go in ({@code config/} in the game folder). */
 	Path configDir();
+
+	/** The files directly in {@code folder} (such as {@code data/mymod/tff/ammo}) of every installed mod. */
+	List<ModFile> modFiles(String folder);
+
+	/**
+	 * A file in a mod's jar.
+	 *
+	 * @param modId the mod
+	 * @param path  the file's path in the jar
+	 * @param text  what it says
+	 */
+	record ModFile(String modId, String path, String text) {}
 }

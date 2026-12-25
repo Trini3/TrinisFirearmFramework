@@ -13,6 +13,7 @@ ordinary item model and the arms are the player's own skin.
 |----------|------------------|
 | `common` | Loader-agnostic code, compiled against vanilla Minecraft only. Gun logic, data formats, animation, rendering. |
 | `fabric` | Fabric entrypoints and loader glue. Packages `common` into the shipped jar. Gametests live in `fabric/src/gametest`. |
+| `ammo`   | Rounds that gun packs share, one folder each. See [docs/SHARED_AMMO.md](docs/SHARED_AMMO.md). |
 
 ## Building
 
@@ -37,13 +38,15 @@ The jar lands in `fabric/build/libs/`. The in-game check with screenshots is
    capacity, fire rate, a manual action such as a bolt, reload timing and sound cues, spread, recoil, aim zoom, sounds, muzzle smoke,
    accepted attachments), `ammo/<name>.json` (item, pellets or a fixed pellet pattern, damage and falloff, speed, gravity, drag,
    behaviour, tracer glow and the colours it comes in) and optionally `attachment/<name>.json` (scopes).
+   Rounds that guns of other packs may also fire go in `ammo/` instead, and need no `registerItem`: packs that bring
+   the same one share it (see [docs/SHARED_AMMO.md](docs/SHARED_AMMO.md)).
 3. Assets: the gun's parts as normal item models, an `assets/mymod/items/rifle.json` of type `tff:gun`
    listing them, and an animation file `assets/mymod/tff/animations/rifle.json` (bones, hold pose, aim,
    fire kick, bolt work, reload). See [docs/GUNS.md](docs/GUNS.md).
 
 The test guns in `io.github.trini3.tff.testgun` are complete examples: a single-shot shotgun
 (`assets/shotgun`, `data/shotgun`) and a bolt-action Mosin-Nagant that takes 7.62x54R ball and
-tracer rounds (`assets/mosin`, `data/mosin`), and a semi-automatic test carbine fed by 10-round
+tracer rounds (`assets/mosin`, `data/mosin`, with the shared rounds in `ammo`), and a semi-automatic test carbine fed by 10-round
 detachable magazines of the same rounds (`assets/carbine`, `data/carbine`). Tracer rounds are crafted from four ball rounds and a
 glowstone dust. Eight tracer rounds around a dye make eight rounds that trace in that colour (green,
 yellow, orange, white, blue, cyan, purple or pink; red dye turns them back to the normal red-orange).

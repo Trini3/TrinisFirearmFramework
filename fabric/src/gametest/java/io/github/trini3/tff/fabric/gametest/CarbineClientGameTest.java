@@ -40,8 +40,8 @@ public final class CarbineClientGameTest implements FabricClientGameTest {
 	/** Ticks from data/carbine/tff/gun/carbine.json. */
 	private static final int RELOAD = 36;
 	private static final int RELOAD_EMPTY = 48;
-	private static final ResourceKey<AmmoDefinition> BALL = ResourceKey.create(TffRegistries.AMMO, Identifier.fromNamespaceAndPath("mosin", "762x54r"));
-	private static final ResourceKey<AmmoDefinition> TRACER = ResourceKey.create(TffRegistries.AMMO, Identifier.fromNamespaceAndPath("mosin", "762x54r_tracer"));
+	private static final ResourceKey<AmmoDefinition> BALL = ResourceKey.create(TffRegistries.AMMO, Identifier.fromNamespaceAndPath("tff_ammo", "762x54r"));
+	private static final ResourceKey<AmmoDefinition> TRACER = ResourceKey.create(TffRegistries.AMMO, Identifier.fromNamespaceAndPath("tff_ammo", "762x54r_tracer"));
 	private static final Round B = new Round(BALL);
 	private static final Round T = new Round(TRACER);
 
@@ -55,8 +55,8 @@ public final class CarbineClientGameTest implements FabricClientGameTest {
 			world.getServer().runCommand("difficulty peaceful");
 			world.getServer().runCommand("give @a carbine:carbine");
 			world.getServer().runCommand("give @a carbine:carbine_magazine 2");
-			world.getServer().runCommand("give @a mosin:762x54r_round 40");
-			world.getServer().runCommand("give @a mosin:762x54r_tracer_round 10");
+			world.getServer().runCommand("give @a tff_ammo:762x54r_round 40");
+			world.getServer().runCommand("give @a tff_ammo:762x54r_tracer_round 10");
 			context.waitTicks(20);
 			context.getInput().lookAt(0f, 0f);
 			context.waitTicks(5);

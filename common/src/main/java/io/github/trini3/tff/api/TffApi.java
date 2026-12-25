@@ -96,7 +96,8 @@ public final class TffApi {
 
 	/**
 	 * Registers a plain item (ammo, a scope, ...) and lists it in the Firearms creative tab. Ammo and
-	 * attachments are ordinary items; their JSON definitions point at them.
+	 * attachments are ordinary items; their JSON definitions point at them. Not for ammo that packs
+	 * share: the framework registers that itself (see {@code docs/SHARED_AMMO.md}).
 	 */
 	public static Supplier<Item> registerItem(Identifier id, UnaryOperator<Item.Properties> properties) {
 		return addToCreativeTab(TffPlatform.INSTANCE.register(BuiltInRegistries.ITEM, id,

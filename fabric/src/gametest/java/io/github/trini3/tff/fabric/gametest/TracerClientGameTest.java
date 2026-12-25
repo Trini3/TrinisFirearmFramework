@@ -19,7 +19,6 @@ import io.github.trini3.tff.platform.TffPlatform;
 import io.github.trini3.tff.projectile.BulletEntity;
 import io.github.trini3.tff.registry.TffEntities;
 import io.github.trini3.tff.registry.TffRegistries;
-import io.github.trini3.tff.testgun.TestMosin;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -61,8 +60,8 @@ public final class TracerClientGameTest implements FabricClientGameTest {
 	private static final int RELOAD_END = 12;
 	private static final int CYCLE = 16;
 	private static final int CAPACITY = 5;
-	private static final ResourceKey<AmmoDefinition> BALL = ResourceKey.create(TffRegistries.AMMO, Identifier.fromNamespaceAndPath("mosin", "762x54r"));
-	private static final ResourceKey<AmmoDefinition> TRACER = ResourceKey.create(TffRegistries.AMMO, Identifier.fromNamespaceAndPath("mosin", "762x54r_tracer"));
+	private static final ResourceKey<AmmoDefinition> BALL = ResourceKey.create(TffRegistries.AMMO, Identifier.fromNamespaceAndPath("tff_ammo", "762x54r"));
+	private static final ResourceKey<AmmoDefinition> TRACER = ResourceKey.create(TffRegistries.AMMO, Identifier.fromNamespaceAndPath("tff_ammo", "762x54r_tracer"));
 	private static final int BALL_GIVEN = 5;
 	private static final int TRACERS_GIVEN = 10;
 
@@ -75,8 +74,8 @@ public final class TracerClientGameTest implements FabricClientGameTest {
 			world.getServer().runCommand("weather clear");
 			world.getServer().runCommand("difficulty peaceful");
 			world.getServer().runCommand("give @a mosin:mosin_nagant");
-			world.getServer().runCommand("give @a mosin:762x54r_round " + BALL_GIVEN);
-			world.getServer().runCommand("give @a mosin:762x54r_tracer_round " + TRACERS_GIVEN);
+			world.getServer().runCommand("give @a tff_ammo:762x54r_round " + BALL_GIVEN);
+			world.getServer().runCommand("give @a tff_ammo:762x54r_tracer_round " + TRACERS_GIVEN);
 			context.waitTicks(20);
 			context.getInput().lookAt(0f, 0f);
 			context.waitTicks(5);
@@ -91,8 +90,8 @@ public final class TracerClientGameTest implements FabricClientGameTest {
 			// R loads five tracers and leaves the ball rounds.
 			reload(context, CAPACITY);
 			check(serverState(world).loaded().equals(List.of(new Rounds(TRACER, CAPACITY))), "Expected five tracers loaded, got " + serverState(world).loaded());
-			check(count(context, TestMosin.TRACER_ROUND.get()) == TRACERS_GIVEN - CAPACITY, "Tracer rounds were not used up");
-			check(count(context, TestMosin.ROUND.get()) == BALL_GIVEN, "Ball rounds were used for a tracer reload");
+			check(count(context, TffTestContent.mosinTracerRound()) == TRACERS_GIVEN - CAPACITY, "Tracer rounds were not used up");
+			check(count(context, TffTestContent.mosinRound()) == BALL_GIVEN, "Ball rounds were used for a tracer reload");
 
 			// Tracers from first person, from the hip and aimed, then from behind in third person.
 			frozenShot(context, world, "tracer_hip", 4);

@@ -3,9 +3,14 @@ package io.github.trini3.tff.fabric.gametest;
 import io.github.trini3.tff.api.TffApi;
 import io.github.trini3.tff.gun.GunItem;
 import io.github.trini3.tff.gun.MagazineItem;
+import io.github.trini3.tff.registry.SharedAmmo;
 import java.util.function.Supplier;
 import net.fabricmc.api.ModInitializer;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.item.Item;
 
 /** Test-only guns, defined like a content mod would: one line of Java each plus JSON. */
 public final class TffTestContent implements ModInitializer {
@@ -21,6 +26,19 @@ public final class TffTestContent implements ModInitializer {
 	public static Supplier<GunItem> TEST_BELT_LONG;
 	public static Supplier<MagazineItem> TEST_MAGAZINE;
 	public static Supplier<MagazineItem> TEST_DRUM;
+
+	/** The Mosin's rounds are shared ammo, so the framework registers their items, not a pack. */
+	static Item mosinRound() {
+		return sharedItem("762x54r_round");
+	}
+
+	static Item mosinTracerRound() {
+		return sharedItem("762x54r_tracer_round");
+	}
+
+	static Item sharedItem(String path) {
+		return BuiltInRegistries.ITEM.getValueOrThrow(ResourceKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath(SharedAmmo.NAMESPACE, path)));
+	}
 
 	@Override
 	public void onInitialize() {

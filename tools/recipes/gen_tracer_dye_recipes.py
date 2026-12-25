@@ -9,8 +9,8 @@ the ammo's own red-orange.
 import json
 import pathlib
 
-RECIPES = pathlib.Path(__file__).resolve().parents[2] / "common/src/main/resources/data/mosin/recipe"
-ROUND = "mosin:762x54r_tracer_round"
+RECIPES = pathlib.Path(__file__).resolve().parents[2] / "ammo/762x54r_tracer/data/tff_ammo/recipe"
+ROUND = "tff_ammo:762x54r_tracer_round"
 
 # Name, dyes that make it, colour (None = the ammo's own colour). Bright, saturated colours read
 # best as a glow; the ammo file offers some of them in the creative tab too.

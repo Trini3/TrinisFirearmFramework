@@ -2,6 +2,7 @@ package io.github.trini3.tff;
 
 import io.github.trini3.tff.config.TffConfig;
 import io.github.trini3.tff.network.TffNetwork;
+import io.github.trini3.tff.registry.SharedAmmo;
 import io.github.trini3.tff.registry.TffBlocks;
 import io.github.trini3.tff.registry.TffComponents;
 import io.github.trini3.tff.registry.TffCreativeTab;
@@ -33,6 +34,7 @@ public final class Tff {
 		TffEntities.init();
 		TffBlocks.init();
 		TffMenus.init();
+		SharedAmmo.init();
 		TffCreativeTab.init();
 		TffNetwork.init();
 	}

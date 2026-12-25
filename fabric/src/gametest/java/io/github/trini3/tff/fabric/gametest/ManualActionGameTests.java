@@ -38,7 +38,7 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class ManualActionGameTests {
 	private static final ResourceKey<AmmoDefinition> SHELL = ResourceKey.create(TffRegistries.AMMO, Identifier.fromNamespaceAndPath("tff_test", "test_shell"));
-	private static final ResourceKey<AmmoDefinition> ROUND = ResourceKey.create(TffRegistries.AMMO, Identifier.fromNamespaceAndPath("mosin", "762x54r"));
+	private static final ResourceKey<AmmoDefinition> ROUND = ResourceKey.create(TffRegistries.AMMO, Identifier.fromNamespaceAndPath("tff_ammo", "762x54r"));
 
 	/** A survival player in the test area facing +Z (south), holding {@code gun} with {@code rounds} loaded. The gun ticks like a held item. */
 	private static Player shooter(GameTestHelper helper, ItemStack gun, int capacity, int rounds, ResourceKey<AmmoDefinition> ammo) {
@@ -225,7 +225,7 @@ public final class ManualActionGameTests {
 		helper.assertValueEqual(gun.action().sounds().size(), 2, "bolt sounds");
 		helper.assertValueEqual(gun.reload().endSounds().size(), 1, "closing sound");
 		AmmoDefinition round = TffRegistries.ammo(registries, ROUND).orElseThrow(() -> helper.assertionException("7.62x54R missing"));
-		helper.assertTrue(round.matches(new ItemStack(TestMosin.ROUND.get())), "takes the 7.62x54R round item");
+		helper.assertTrue(round.matches(new ItemStack(TffTestContent.mosinRound())), "takes the 7.62x54R round item");
 		helper.assertValueEqual(round.pellets(), 1, "one bullet");
 		helper.succeed();
 	}

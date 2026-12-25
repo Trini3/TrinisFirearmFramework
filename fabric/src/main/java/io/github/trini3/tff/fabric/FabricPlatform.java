@@ -2,17 +2,23 @@ package io.github.trini3.tff.fabric;
 
 import com.mojang.serialization.Codec;
 import io.github.trini3.tff.platform.TffPlatform;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTab;
 import net.fabricmc.fabric.api.event.registry.DynamicRegistries;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.loader.api.ModContainer;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.Registry;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -66,5 +72,22 @@ public final class FabricPlatform implements TffPlatform {
 	@Override
 	public Path configDir() {
 		return FabricLoader.getInstance().getConfigDir();
+	}
+
+	@Override
+	public List<ModFile> modFiles(String folder) {
+		List<ModFile> files = new ArrayList<>();
+		for (ModContainer mod : FabricLoader.getInstance().getAllMods()) {
+			mod.findPath(folder).filter(Files::isDirectory).ifPresent(dir -> {
+				try (Stream<Path> paths = Files.list(dir)) {
+					for (Path path : paths.filter(Files::isRegularFile).sorted().toList()) {
+						files.add(new ModFile(mod.getMetadata().getId(), folder + "/" + path.getFileName(), Files.readString(path)));
+					}
+				} catch (IOException e) {
+					throw new UncheckedIOException("Can't read " + folder + " of mod " + mod.getMetadata().getId(), e);
+				}
+			});
+		}
+		return files;
 	}
 }

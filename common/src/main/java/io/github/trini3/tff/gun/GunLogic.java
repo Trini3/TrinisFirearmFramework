@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.IntFunction;
+import java.util.function.Predicate;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.component.DataComponents;
@@ -466,7 +467,7 @@ public final class GunLogic {
 	 * @return the state with the rounds loaded (unchanged if the player had none)
 	 */
 	private static GunState loadRounds(Player player, GunDefinition gun, GunState state, int count, HolderLookup.Provider registries) {
-		LoadPlan plan = planFor(gun, state.plan());
+		LoadPlan plan = planFor(gun, state.plan(), registries);
 		List<Round> loaded = new ArrayList<>(Math.max(0, count));
 		for (int position = state.rounds(); loaded.size() < count && position < gun.capacity(); position++) {
 			Optional<AmmoMatch> match = findAmmo(player, gun, plan, position, registries);
@@ -496,7 +497,7 @@ public final class GunLogic {
 
 	/** Finds the round the next reload step loads first (see {@link #findAmmo(Player, GunDefinition, LoadPlan, int, HolderLookup.Provider)}). */
 	public static Optional<AmmoMatch> findAmmo(Player player, GunDefinition gun, GunState state, HolderLookup.Provider registries) {
-		return findAmmo(player, gun, planFor(gun, state.plan()), state.rounds(), registries);
+		return findAmmo(player, gun, planFor(gun, state.plan(), registries), state.rounds(), registries);
 	}
 
 	/**
@@ -521,23 +522,25 @@ public final class GunLogic {
 	 * Finds ammo for place {@code position} of something holding {@code capacity} rounds of the
 	 * {@code accepted} ammo types (a gun, or a magazine being filled), as described for
 	 * {@link #findAmmo(Player, GunDefinition, LoadPlan, int, HolderLookup.Provider)}. Rounds of the
-	 * plan that aren't accepted are passed over.
+	 * plan that aren't accepted are passed over, and so are ammo types that no installed pack
+	 * brings: a gun may list those too (see {@code docs/SHARED_AMMO.md}).
 	 */
 	public static Optional<AmmoMatch> findAmmo(Player player, List<ResourceKey<AmmoDefinition>> accepted, LoadPlan plan, int position, int capacity,
 											   HolderLookup.Provider registries) {
-		if (accepted.isEmpty()) {
+		List<ResourceKey<AmmoDefinition>> usable = accepted.stream().filter(key -> TffRegistries.ammo(registries, key).isPresent()).toList();
+		if (usable.isEmpty()) {
 			return Optional.empty();
 		}
-		Optional<Round> wanted = plan.at(position, capacity).filter(round -> accepted.contains(round.ammo()));
+		Optional<Round> wanted = plan.at(position, capacity).filter(round -> usable.contains(round.ammo()));
 		boolean free = player.hasInfiniteMaterials();
 		if (free && wanted.isPresent()) {
 			return Optional.of(new AmmoMatch(wanted.get(), Optional.empty()));
 		}
-		Optional<AmmoMatch> found = searchAmmo(player.getInventory(), accepted, plan, wanted, registries);
+		Optional<AmmoMatch> found = searchAmmo(player.getInventory(), usable, plan, wanted, registries);
 		if (found.isPresent()) {
 			return free ? Optional.of(new AmmoMatch(found.get().round(), Optional.empty())) : found;
 		}
-		return free ? Optional.of(new AmmoMatch(new Round(accepted.getFirst()), Optional.empty())) : Optional.empty();
+		return free ? Optional.of(new AmmoMatch(new Round(usable.getFirst()), Optional.empty())) : Optional.empty();
 	}
 
 	private static Optional<AmmoMatch> searchAmmo(Inventory inventory, List<ResourceKey<AmmoDefinition>> accepted, LoadPlan plan, Optional<Round> wanted,
@@ -640,16 +643,13 @@ public final class GunLogic {
 	}
 
 	/**
-	 * {@code plan} as far as {@code gun} still takes its rounds: rounds of ammo types the gun no
-	 * longer takes (a datapack changed it) are left out, and a plan left with none is the default.
+	 * {@code plan} as far as {@code gun} can still load its rounds: rounds of ammo types the gun no
+	 * longer takes (a datapack changed it) or that no longer exist (the pack that brought them was
+	 * removed) are left out, and a plan left with none is the default.
 	 */
-	public static LoadPlan planFor(GunDefinition gun, LoadPlan plan) {
-		for (Round round : plan.rounds()) {
-			if (!gun.ammo().contains(round.ammo())) {
-				return new LoadPlan(plan.rounds().stream().filter(r -> gun.ammo().contains(r.ammo())).toList());
-			}
-		}
-		return plan;
+	public static LoadPlan planFor(GunDefinition gun, LoadPlan plan, HolderLookup.Provider registries) {
+		Predicate<Round> loads = round -> gun.ammo().contains(round.ammo()) && TffRegistries.ammo(registries, round.ammo()).isPresent();
+		return plan.rounds().stream().allMatch(loads) ? plan : new LoadPlan(plan.rounds().stream().filter(loads).toList());
 	}
 
 	/**
@@ -768,7 +768,7 @@ public final class GunLogic {
 	/** A full {@code magazine}, loaded by the gun's plan, for players with infinite materials. */
 	private static MagazineContents fillFree(Player player, GunDefinition gun, GunState state, MagazineDefinition magazine, HolderLookup.Provider registries) {
 		List<ResourceKey<AmmoDefinition>> accepted = acceptedBy(gun, magazine);
-		LoadPlan plan = planFor(gun, state.plan());
+		LoadPlan plan = planFor(gun, state.plan(), registries);
 		List<Round> rounds = new ArrayList<>(magazine.capacity());
 		for (int position = 0; position < magazine.capacity(); position++) {
 			Optional<AmmoMatch> match = findAmmo(player, accepted, plan, position, magazine.capacity(), registries);
@@ -949,7 +949,7 @@ public final class GunLogic {
 	 * player carries (see {@link #kindsAtHand}), then the gun's ready-made loads whose ammo types
 	 * they all carry, then the player's custom plan, if they made one. Players who carry none of the
 	 * gun's ammo, or have infinite materials, go through every kind the gun offers (see
-	 * {@link #allKinds}) and every ready-made load.
+	 * {@link #allKinds}) and every ready-made load whose ammo exists.
 	 */
 	public static List<LoadPlan> planOptions(Player player, GunDefinition gun, GunState state, HolderLookup.Provider registries) {
 		List<Round> atHand = player.hasInfiniteMaterials() ? List.of() : kindsAtHand(player, gun, registries);
@@ -961,11 +961,12 @@ public final class GunLogic {
 			options.add(LoadPlan.of(kind));
 		}
 		for (LoadPlan.Preset load : gun.loads()) {
-			if (!anyAtHand || typesAtHand.containsAll(load.plan().ammoTypes())) {
+			Set<ResourceKey<AmmoDefinition>> types = load.plan().ammoTypes();
+			if (anyAtHand ? typesAtHand.containsAll(types) : types.stream().allMatch(key -> TffRegistries.ammo(registries, key).isPresent())) {
 				options.add(load.plan());
 			}
 		}
-		LoadPlan custom = planFor(gun, state.customPlan());
+		LoadPlan custom = planFor(gun, state.customPlan(), registries);
 		if (!custom.isDefault()) {
 			options.add(custom);
 		}
@@ -979,7 +980,7 @@ public final class GunLogic {
 	 */
 	public static LoadPlan nextPlan(Player player, GunDefinition gun, GunState state, HolderLookup.Provider registries) {
 		List<LoadPlan> options = planOptions(player, gun, state, registries);
-		LoadPlan current = planFor(gun, state.plan());
+		LoadPlan current = planFor(gun, state.plan(), registries);
 		if (current.isDefault()) {
 			current = findAmmo(player, gun, state, registries).map(match -> LoadPlan.of(match.round())).orElse(LoadPlan.DEFAULT);
 		}

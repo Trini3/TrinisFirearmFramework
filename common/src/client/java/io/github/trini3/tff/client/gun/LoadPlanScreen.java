@@ -103,7 +103,7 @@ public class LoadPlanScreen extends Screen {
 		this.gunKey = Objects.requireNonNull(stack.get(TffComponents.GUN.get()));
 		this.registries = player.registryAccess();
 		GunState state = LocalGun.withPendingPlan(GunItem.state(stack));
-		LoadPlan plan = GunLogic.planFor(gun, state.plan());
+		LoadPlan plan = GunLogic.planFor(gun, state.plan(), this.registries);
 		this.kinds = kinds(player, gun, plan, state.customPlan(), this.registries);
 		this.capacity = Math.max(1, GunLogic.planCapacity(gun, state, this.registries));
 		this.magazineFed = state.magazineFed();
@@ -142,8 +142,8 @@ public class LoadPlanScreen extends Screen {
 	private static List<Round> kinds(LocalPlayer player, GunDefinition gun, LoadPlan plan, LoadPlan customPlan, HolderLookup.Provider registries) {
 		List<Round> kinds = new ArrayList<>(GunLogic.allKinds(gun, registries));
 		List<Round> more = new ArrayList<>(GunLogic.kindsAtHand(player, gun, registries));
-		more.addAll(plan.kinds());
-		more.addAll(GunLogic.planFor(gun, customPlan).kinds());
+		more.addAll(GunLogic.planFor(gun, plan, registries).kinds());
+		more.addAll(GunLogic.planFor(gun, customPlan, registries).kinds());
 		for (Round kind : more) {
 			if (kinds.contains(kind) || !gun.ammo().contains(kind.ammo())) {
 				continue;
